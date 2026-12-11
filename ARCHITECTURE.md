@@ -1,7 +1,7 @@
 # BTC AI 行情研究助手 — 技术方案（ARCHITECTURE）
 
-- 文档版本：v1.0（技术方案设计阶段）
-- 对应 PRD：PRD.md v1.1
+- 文档版本：v1.1（关键方案定稿同步版）
+- 对应 PRD：PRD.md v1.2
 - 项目性质：个人使用的开源工具（非商业产品）
 - 文档范围：技术栈、整体架构、目录结构、数据库初步设计、AI 触发机制、行情采集方案、开发顺序、风险。**不含代码实现**。
 - 标注约定：`已验证` / `待验证` / `高风险待验证`。未验证的能力不当作既成事实。
@@ -76,7 +76,7 @@
 | 类别 | 表（概念名） | 说明 |
 |---|---|---|
 | 行情 | `kline` | 现货/合约、各周期 K 线；唯一键 (market, symbol, interval, open_time) 去重 |
-| 行情 | `trade_delta` | 逐笔聚合的主动买卖量（供 CVD）：按市场（spot/futures）**分行存储**，单根 K 线 `delta = active_buy_vol - active_sell_vol`，含区间与完整性标记 |
+| 行情 | `trade_delta` | 主动买卖量（供 CVD）：按市场（spot/futures）**分行存储**，单根 K 线 `delta = active_buy_vol - active_sell_vol`；含 `precision`(kline/tick)、区间、完整性标记 |
 | 行情 | `derivative_snapshot` | OI、Funding Rate、多空账户比（按时间点） |
 | 指标 | `indicator_snapshot` | 各周期指标计算结果（RSI/MACD/OBV/量均/OI变化率等） |
 | 信号 | `divergence_signal` | 背离信号：类型、周期、两价格拐点、两指标拐点、确认状态 |
@@ -134,7 +134,7 @@
 
 ### 5.5 冷却与去重（核心）
 request(source, rule, force=False):读配置：mode_enabled[source]scheduled/anomaly 关闭 → 拒绝(不调AI)，记录原因手动 force=True 且允许绕过 → 跳过 3、4冷却检查：now - last_ai_call_at < cooldown → 拒绝(冷却中)，记录重复检查：同 rule 在 dedup_window 内已触发 → 拒绝(重复)，记录允许 → 调 AIService → 更新 last_ai_call_at → 写 trigger_log(调用了)text复制下载
-- **冷却时间**：全局最小 AI 调用间隔（默认建议 30 分钟，可改）。
+- **冷却时间**：全局最小 AI 调用间隔（默认 30 分钟，可改）；同类异动默认冷却 15 分钟（可改）。
 - **重复触发规则**：同一异动规则在去重时间窗内只触发一次（默认建议 = 冷却时间，可独立配置）。
 - **不同规则可分别设阈值**；阈值、冷却、去重窗、各开关全部来自 `settings` 表并持久化。
 - 每次裁决（无论是否调用 AI）都写 `trigger_log`，便于排查"为什么没分析"。
@@ -159,7 +159,8 @@ request(source, rule, force=False):读配置：mode_enabled[source]scheduled/ano
 |---|---|---|
 | 现货 K 线/价格 | `data-api.binance.vision`（REST + WS） | 已验证（公开只读） |
 | 合约 K 线/价格 | `fapi.binance.com`（REST + WS） | 已验证（公开只读） |
-| 逐笔成交（CVD） | `aggTrades` REST（现货/永续分别取） | 已验证（历史回溯有限，属免费受限；两市场分别累计，不混用） |
+| 逐笔成交（逐笔级 CVD） | `aggTrades` REST（现货/永续分别取） | 已验证（历史回溯有限，属免费受限；两市场分别累计，不混用） |
+| K 线主动买卖量（K 线级 CVD） | K 线接口 `taker_buy_base_volume` 等字段 | 已验证（免费可行；覆盖长、精度低，须标注 precision=kline） |
 | OI / Funding Rate / 多空账户比 | `fapi.binance.com` 公开端点 | 已验证（有粒度/频率限制） |
 | 备用现货源 | CoinGecko Demo | 待验证（仅作降级兜底） |
 
@@ -196,6 +197,29 @@ request(source, rule, force=False):读配置：mode_enabled[source]scheduled/ano
 - 接口不可用/被限 → 该数据标记 `missing`，记录 `last_error`。
 - 前端显示"数据缺失 + 最后成功时间"，**绝不填充假数据**。
 - 恢复后自动补齐，并在通知中心记录恢复事件。
+- **关机/休眠**：进程不运行期间停止采集；恢复启动后按库中最大 `open_time` 增量补采缺失 K 线，并明确"该时段未实时监控"；逐笔数据按滚动保留策略，超出保留期不再回溯。
+
+**CVD 双精度实现约束**
+- 历史区间优先用 K 线 `taker_buy_base_volume` 计算 K 线级 CVD；实时链路可叠加 aggTrades 提升为逐笔级。
+- 两者在 `trade_delta.precision` 区分，接口与前端响应必须携带该字段；禁止把 kline 级标注为 tick 级。
+### 6.7 CVD 计算口径（与 PRD M2 一致）
+
+- 单根 K 线：`Delta_t = 主动买入成交量_t - 主动卖出成交量_t`
+- 累计：`CVD_t = Σ(Delta_1..Delta_t)`
+- 现货与永续**分别累计、分别展示，禁止混用**；每市场以库中最早一根已收盘 K 线为起点、初值 0。
+- 精度二选一并强制标注 `precision`：`kline`（K 线 `taker_buy_base_volume` 等字段）与 `tick`（aggTrades 聚合）。禁止把 `kline` 标注为 `tick`。
+
+### 6.8 异动默认阈值与冷却（与 PRD 第 13 节一致）
+
+| 项 | 默认值 | 计算口径 |
+|---|---|---|
+| 价格涨跌幅 | 15m 周期 ≥ 1% | 最近一根已收盘 15m K 线 `(close-open)/open` |
+| 成交量放大 | ≥ 近 20 根同周期均值 2 倍 | 最近 20 根已收盘同周期 K 线成交量算术平均 |
+| OI 变化率 | ≥ 3% | 相邻采样点 `(OI_t-OI_{t-1})/OI_{t-1}` |
+| 同类异动冷却 | 15 分钟 | 同一规则两次触发 AI 的最小间隔 |
+| 全局 AI 冷却 | 30 分钟 | 任意两次 AI 调用最小间隔 |
+
+以上默认值均可在设置中修改或关闭，持久化于 `settings` 表。
 
 ---
 
@@ -256,7 +280,7 @@ request(source, rule, force=False):读配置：mode_enabled[source]scheduled/ano
 |---|---|---|---|---|
 | T1 | Binance 在某些地区不可达 | 行情缺失 | 显示数据缺失；CoinGecko 降级（仅价格，无衍生品） | CoinGecko 待验证 |
 | T2 | Binance 限频/封禁 | 采集中断 | 令牌桶+退避；降低频率；WS 优先 | 已验证机制可行 |
-| T3 | aggTrades 历史回溯有限 | CVD 历史不完整 | 缩短区间 + 起始时间 + 完整性标注；每市场以最早一根已收盘 K 线为起点、初值 0 起累计；现货/永续分别累计不混用 | 已验证（限制存在） |
+| T3 | aggTrades 历史回溯有限 | CVD 历史不完整 | 缩短区间 + 起始时间 + 完整性 + precision 标注；历史用 K 线级 CVD 兜底、实时可逐笔级；每市场以最早已收盘 K 线为起点、初值 0；现货/永续分别累计不混用；禁止 kline 冒充 tick | 已验证（限制存在） |
 | T4 | Windows Toast 库兼容性（Win10/11、Python 版本） | 桌面通知失败 | 网页通知中心兜底；实现期实测后定库（winotify/win10toast） | 待验证 |
 | T5 | Ollama 无独显性能差/不可用 | AI 增强缺失 | 规则兜底；桩实现验证调度；小模型或后接 | 待验证 |
 | T6 | YouTube 字幕自动获取 | 摘要缺数据 | 手动导入兜底；自动模块可关 | 高风险待验证 |
@@ -266,6 +290,7 @@ request(source, rule, force=False):读配置：mode_enabled[source]scheduled/ano
 | T10 | 免费 API/模型条款变更 | 功能失效 | Provider 适配器可切换；降级不阻塞 | 已验证架构支持 |
 | T11 | 未收盘 K 线重绘 | 背离误报 | 仅用已确认拐点；收盘校正 | 已验证设计 |
 | T12 | 异动频繁触发滥调 AI | 资源浪费 | 冷却+去重+独立开关+trigger_log 可查 | 已验证设计 |
+| T13 | 第三方免费接口不保证永久可用（B 站/YouTube/Binance/字幕源） | 对应能力随时失效 | Provider 适配器可换源；失败显式"数据缺失"不伪造；字幕降级手动导入；通知降级网页通知中心；全部不引入收费依赖 | 已验证架构支持 |
 
 **尚未验证项汇总（实现期必须实测）**：CoinGecko 降级、Windows Toast 库、Ollama 在本机可用性与模型、YouTube/Bilibili 自动字幕、Bilibili 公开接口稳定性与风控阈值。
 
@@ -278,15 +303,17 @@ request(source, rule, force=False):读配置：mode_enabled[source]scheduled/ano
 | K1 | 前端是否用原生 HTML/JS（不引入构建工具） | 是（个人工具、四页面、零构建） | Vue3/React（后期可换） |
 | K2 | 数据访问是否用 sqlite3 + DAO（不引入 ORM） | 是（减复杂度） | SQLAlchemy（不必） |
 | K3 | 通知库 | 实现期实测后在 winotify / win10toast 中二选一 | 仅网页通知中心 |
-| K4 | AI 冷却默认值 | 30 分钟（可改） | 由你指定 |
-| K5 | 异动默认阈值 | 由我给一组建议默认（15m 涨跌≥2%、量≥3倍均值、RSI 越 70/30、Funding 超阈值、背离出现），你在设置里可改 | 你直接指定 |
+| K4 | AI 冷却默认值 | **已定**：全局 30 分钟、同类异动 15 分钟，均可改 | — |
+| K5 | 异动默认阈值 | **已定**：15m 涨跌 ≥1%；成交量 ≥ 近 20 根同周期均值 2 倍；OI 变化率 ≥3%。均可改可关，口径见 PRD 第 13 节 | — |
 | K6 | 手动触发是否受冷却限制 | 默认**不受**（force 跳过），可配置 | 受冷却限制 |
 | K7 | 报告与 AI 调用的关系 | 报告只请求 TriggerService 裁决，不直接调 AI（见 C1） | 报告可强制调 AI |
-| K8 | 历史数据保留期限 | 默认 K 线保留 1 年、逐笔聚合保留 90 天（可配），防磁盘膨胀 | 永久保留 |
+| K8 | 历史数据保留期限 | **已定**：K 线/指标/报告/博主记录长期保存；逐笔数据滚动保留、期限可配 | 永久保留（不采用） |
 | K9 | 后台常驻实现 | start.bat 前台运行 + 可选计划任务自启 | 仅手动启动 |
 | K10 | 是否允许 YouTube 第三方 transcript 自动字幕 | 先做手动导入，自动标高风险待验证、默认关闭 | 默认开启尝试 |
 | K11 | 开发阶段顺序 | 阶段 0–4 为无 AI 核心 MVP，5 起增强 | 你调整顺序 |
-| K12 | 是否本机 localhost 即可 | 是，不加鉴权 | 局域网访问需加简单口令 |
+| K12 | 是否本机 localhost 即可 | **已定**：本地 Web、默认 localhost、单用户、不加鉴权 | 局域网访问需加简单口令（本期不做） |
+| K13 | 后台常驻与休眠边界 | **已定**：支持 Windows 后台运行 + 开机启动；关机/休眠停止采集，恢复后增量补采，明确不保证实时监控 | — |
+| K14 | 通知渠道优先级 | **已定**：Windows 系统通知优先，网页通知中心为补充 | — |
 
 ---
 
