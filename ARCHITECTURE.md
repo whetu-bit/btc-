@@ -43,7 +43,46 @@
 ## 二、整体架构
 
 ### 2.1 分层与模块职责
-┌────────────────────────── 前端（浏览器）──────────────────────────┐│  行情首页 / 视频情报 / 分析报告 / 设置中心                          ││  只做展示与交互：调用 REST 取数、订阅 WS 收实时价、渲染图表        ││  不做指标计算、不直连数据库                                        │└───────────────┬───────────────────────────────┬───────────────────┘│ REST（查询/配置/操作）        │ WebSocket（实时行情推送）┌───────────────▼───────────────────────────────▼───────────────────┐│                        API 层（FastAPI 路由）                       ││  仅做参数校验与调用编排，不写业务逻辑                              │└───────────────┬───────────────────────────────────────────────────┘│┌───────────────▼───────────────────────────────────────────────────┐│                          业务服务层                                ││  MarketService  行情采集/补齐/去重                                 ││  IndicatorService 指标计算（纯函数，可单测）                        ││  DivergenceService 背离识别                                        ││  AnalysisService 规则综合分析（不依赖AI）                          ││  AnomalyService 异动监测（轻量规则，产事件）                        ││  TriggerService AI触发调度（开关/阈值/冷却/去重，决定是否调AI）      ││  AIService AI调用（经 Provider 适配器）                            ││  BloggerService 博主管理 + 平台适配器（YouTube/Bilibili）           ││  SubtitleService 字幕获取（自动）/导入（手动）                      ││  ReportService 报告生成与补生成                                    ││  NotifyService 桌面+网页通知                                       ││  SettingsService 配置读写                                          │└───────────────┬───────────────────────────────────────────────────┘│ 仅通过 DAO┌───────────────▼───────────────────────────────────────────────────┐│                   数据访问层 DAO（SQLite）                          ││  每张表/聚合一个 DAO，SQL 只出现在这一层                            │└───────────────┬───────────────────────────────────────────────────┘│┌───────────────▼───────────────────────────────────────────────────┐│                        SQLite（单文件，WAL）                        │└───────────────────────────────────────────────────────────────────┘旁路：APScheduler 定时器 → 触发 MarketService 同步 / TriggerService 定时分析 / ReportService 定时报告外部：Binance（REST+WS）、YouTube RSS、Bilibili 公开接口、Ollamatext复制下载
+```text
+┌────────────────────────── 前端（浏览器）──────────────────────────┐
+│  行情首页 / 视频情报 / 分析报告 / 设置中心                          │
+│  只做展示与交互：调用 REST 取数、订阅 WS 收实时价、渲染图表          │
+│  不做指标计算、不直连数据库                                        │
+└───────────────┬───────────────────────────────┬───────────────────┘
+                │ REST（查询/配置/操作）         │ WebSocket（实时行情推送）
+┌───────────────▼───────────────────────────────▼───────────────────┐
+│                        API 层（FastAPI 路由）                       │
+│  仅做参数校验与调用编排，不写业务逻辑                               │
+└───────────────┬───────────────────────────────────────────────────┘
+                │
+┌───────────────▼───────────────────────────────────────────────────┐
+│                          业务服务层                                │
+│  MarketService    行情采集/补齐/去重                                │
+│  IndicatorService 指标计算（纯函数，可单测）                        │
+│  DivergenceService 背离识别                                        │
+│  AnalysisService  规则综合分析（不依赖 AI）                         │
+│  AnomalyService   异动监测（轻量规则，产事件）                      │
+│  TriggerService   AI 触发调度（开关/冷却/去重，决定是否调 AI）       │
+│  AIService        AI 调用（经 Provider 适配器）                     │
+│  BloggerService   博主管理 + 平台适配器（YouTube/Bilibili）         │
+│  SubtitleService  字幕获取（自动）/导入（手动）                     │
+│  ReportService    报告生成与补生成                                  │
+│  NotifyService    桌面 + 网页通知                                   │
+│  SettingsService  配置读写                                          │
+└───────────────┬───────────────────────────────────────────────────┘
+                │ 仅通过 DAO
+┌───────────────▼───────────────────────────────────────────────────┐
+│                   数据访问层 DAO（SQLite）                          │
+│  每张表/聚合一个 DAO，SQL 只出现在这一层                            │
+└───────────────┬───────────────────────────────────────────────────┘
+                │
+┌───────────────▼───────────────────────────────────────────────────┐
+│                     SQLite（单文件，WAL）                           │
+└───────────────────────────────────────────────────────────────────┘
+
+旁路：APScheduler 定时器 → MarketService 同步 / TriggerService 定时分析 / ReportService 定时报告
+外部：Binance（REST+WS）、YouTube RSS、Bilibili 公开接口、Ollama
+```
 ### 2.2 模块间通信规则
 
 - **统一数据结构**：模块间传 dict/dataclass（如 `Kline`、`IndicatorSet`、`Signal`、`AnomalyEvent`、`TriggerDecision`、`Subtitle`、`Report`），不传 ORM 对象或 SQL 行。
@@ -62,7 +101,88 @@
 ---
 
 ## 三、项目目录结构
-行情研究助手/├─ PRD.md                     需求文档├─ ARCHITECTURE.md            本文档├─ README.md                  使用与部署说明├─ requirements.txt           Python 依赖├─ .env.example               环境变量样例（不含密钥）├─ start.bat                  一键启动├─ stop.bat                   一键关闭│├─ app/                       后端主包│  ├─ main.py                 入口：创建 FastAPI、挂载路由、启动调度器│  ├─ config.py               配置加载（.env + 默认值）│  ├─ scheduler.py            APScheduler 任务注册（同步/监测/定时分析/报告）│  ││  ├─ api/                    API 层（只做校验与编排）│  │  ├─ market.py            行情/K线/指标查询│  │  ├─ analysis.py          规则分析/背离/触发分析│  │  ├─ blogger.py           博主增删改查、视频、字幕│  │  ├─ report.py            报告列表/生成│  │  ├─ settings.py          设置读写│  │  ├─ notify.py            通知中心│  │  └─ ws.py                WebSocket 实时行情│  ││  ├─ services/               业务服务层│  │  ├─ market_service.py│  │  ├─ indicator_service.py     纯计算，可单测│  │  ├─ divergence_service.py│  │  ├─ analysis_service.py      规则综合分析│  │  ├─ anomaly_service.py       异动规则→事件│  │  ├─ trigger_service.py       触发调度（开关/阈值/冷却/去重）│  │  ├─ ai_service.py│  │  ├─ blogger_service.py│  │  ├─ report_service.py│  │  ├─ notify_service.py│  │  └─ settings_service.py│  ││  ├─ providers/              可替换适配器│  │  ├─ market/              binance_spot.py / binance_futures.py（同接口）│  │  ├─ ai/                  base.py / ollama.py /（预留 cloud.py）│  │  ├─ platform/            base.py / youtube.py / bilibili.py│  │  └─ subtitle/            base.py / auto_youtube.py / auto_bilibili.py / manual.py│  ││  ├─ dao/                    数据访问层（SQL 只在此层）│  │  ├─ db.py                连接/建表/迁移│  │  ├─ kline_dao.py│  │  ├─ indicator_dao.py│  │  ├─ anomaly_dao.py│  │  ├─ analysis_dao.py│  │  ├─ blogger_dao.py│  │  ├─ video_dao.py│  │  ├─ subtitle_dao.py│  │  ├─ report_dao.py│  │  ├─ notify_dao.py│  │  └─ settings_dao.py│  ││  ├─ models/                 数据结构定义（dataclass/TypedDict）│  │  └─ entities.py│  ││  └─ utils/                  日志、时间、限频、重试等工具│     ├─ logger.py│     ├─ rate_limiter.py│     └─ retry.py│├─ web/                       前端（静态）│  ├─ index.html              行情首页│  ├─ videos.html             视频情报│  ├─ reports.html            分析报告│  ├─ settings.html           设置中心│  ├─ css/                    样式（深色主题）│  ├─ js/                     页面逻辑 + api 封装 + 图表封装│  └─ assets/                 图标等│├─ content/                   静态内容│  └─ indicator_help/         指标说明（JSON/Markdown，便于扩充）│├─ data/                      运行期数据│  └─ btc_research.db         SQLite│├─ logs/                      日志└─ tests/                     单元测试（指标、背离、触发调度、限频）text复制下载
+```text
+行情研究助手/
+├─ PRD.md                     需求文档
+├─ ARCHITECTURE.md            本文档
+├─ README.md                  使用与部署说明
+├─ requirements.txt           Python 依赖
+├─ .env.example               环境变量样例（不含密钥）
+├─ start.bat                  一键启动
+├─ stop.bat                   一键关闭
+│
+├─ app/                       后端主包
+│  ├─ main.py                 入口：创建 FastAPI、挂载路由、启动调度器
+│  ├─ config.py               配置加载（.env + 默认值）
+│  ├─ scheduler.py            APScheduler 任务注册（同步/监测/定时分析/报告）
+│  │
+│  ├─ api/                    API 层（只做校验与编排）
+│  │  ├─ market.py            行情/K线/指标查询
+│  │  ├─ analysis.py          规则分析/背离/触发分析
+│  │  ├─ blogger.py           博主增删改查、视频、字幕
+│  │  ├─ report.py            报告列表/生成
+│  │  ├─ settings.py          设置读写
+│  │  ├─ notify.py            通知中心
+│  │  └─ ws.py                WebSocket 实时行情
+│  │
+│  ├─ services/               业务服务层
+│  │  ├─ market_service.py
+│  │  ├─ indicator_service.py     纯计算，可单测
+│  │  ├─ divergence_service.py
+│  │  ├─ analysis_service.py      规则综合分析
+│  │  ├─ anomaly_service.py       异动规则→事件
+│  │  ├─ trigger_service.py       触发调度（开关/阈值/冷却/去重）
+│  │  ├─ ai_service.py
+│  │  ├─ blogger_service.py
+│  │  ├─ report_service.py
+│  │  ├─ notify_service.py
+│  │  └─ settings_service.py
+│  │
+│  ├─ providers/              可替换适配器
+│  │  ├─ market/              binance_spot.py / binance_futures.py（同接口）
+│  │  ├─ ai/                  base.py / ollama.py /（预留 cloud.py）
+│  │  ├─ platform/            base.py / youtube.py / bilibili.py
+│  │  └─ subtitle/            base.py / auto_youtube.py / auto_bilibili.py / manual.py
+│  │
+│  ├─ dao/                    数据访问层（SQL 只在此层）
+│  │  ├─ db.py                连接/建表/迁移
+│  │  ├─ kline_dao.py
+│  │  ├─ indicator_dao.py
+│  │  ├─ anomaly_dao.py
+│  │  ├─ analysis_dao.py
+│  │  ├─ blogger_dao.py
+│  │  ├─ video_dao.py
+│  │  ├─ subtitle_dao.py
+│  │  ├─ report_dao.py
+│  │  ├─ notify_dao.py
+│  │  └─ settings_dao.py
+│  │
+│  ├─ models/                 数据结构定义（dataclass/TypedDict）
+│  │  └─ entities.py
+│  │
+│  └─ utils/                  日志、时间、限频、重试等工具
+│     ├─ logger.py
+│     ├─ rate_limiter.py
+│     └─ retry.py
+│
+├─ web/                       前端（静态）
+│  ├─ index.html              行情首页
+│  ├─ videos.html             视频情报
+│  ├─ reports.html            分析报告
+│  ├─ settings.html           设置中心
+│  ├─ css/                    样式（深色主题）
+│  ├─ js/                     页面逻辑 + api 封装 + 图表封装
+│  └─ assets/                 图标等
+│
+├─ content/                   静态内容
+│  └─ indicator_help/         指标说明（JSON/Markdown，便于扩充）
+│
+├─ data/                      运行期数据
+│  └─ btc_research.db         SQLite
+│
+├─ logs/                      日志
+└─ tests/                     单元测试（指标、背离、触发调度、限频）
+```
 **说明**：目录体现"采集/指标/规则/AI/博主/报告解耦"与"换前端不改后端"；`providers/` 是唯一需要替换数据源或模型的地方。
 
 ---
@@ -133,9 +253,24 @@
 - 手动默认**跳过冷却**（用户主动要求），但仍记录 `trigger_log`；可在设置中选择"手动是否受冷却限制"。
 
 ### 5.5 冷却与去重（核心）
-request(source, rule, force=False):读配置：mode_enabled[source]scheduled/anomaly 关闭 → 拒绝(不调AI)，记录原因手动 force=True 且允许绕过 → 跳过 3、4冷却检查：now - last_ai_call_at < cooldown → 拒绝(冷却中)，记录重复检查：同 rule 在 dedup_window 内已触发 → 拒绝(重复)，记录允许 → 调 AIService → 更新 last_ai_call_at → 写 trigger_log(调用了)text复制下载
-- **冷却时间**：全局最小 AI 调用间隔（默认 30 分钟，可改）；同类异动默认冷却 15 分钟（可改）。
-- **重复触发规则**：同一异动规则在去重时间窗内只触发一次（默认建议 = 冷却时间，可独立配置）。
+```text
+request(source, rule, force=False):
+    1. 读配置 mode_enabled[source]
+       - scheduled / anomaly 关闭 → 拒绝（不调 AI），记录原因，结束
+       - manual 且 force=True 且允许绕过 → 跳到第 4 步
+    2. 全局 AI 冷却检查（任意两次 AI 调用的最小间隔，默认 30 分钟）
+       - now - last_ai_call_at < global_cooldown → 拒绝（冷却中），记录，结束
+    3. 同类异动去重检查（同类异动事件的去重窗，默认 15 分钟）
+       - 同 rule 在 dedup_window 内已触发 → 拒绝（重复），记录，结束
+    4. 允许 → 调 AIService
+    5. 更新 last_ai_call_at
+    6. 写 trigger_log（是否调用、来源、原因、冷却状态）
+```
+- **两个机制职责不同，不可互相替代**：
+  - **同类异动去重窗（默认 15 分钟）**：作用于同一异动规则的**事件层去重**，避免重复记录事件、重复通知、重复进入触发流程；窗口内同类异动仍被检测并记为"已去重"，但不重复触发。
+  - **全局 AI 冷却（默认 30 分钟）**：作用于**AI 调用层**，限制任意两次 AI 调用之间的**最短间隔**，与异动类型无关。
+  - 判定顺序：先过事件层去重窗，再过 AI 调用层全局冷却；任一不通过都不调用 AI，并分别记录不同原因。
+- 两个参数互不复用，均来自 `settings` 表并可持久化修改。
 - **不同规则可分别设阈值**；阈值、冷却、去重窗、各开关全部来自 `settings` 表并持久化。
 - 每次裁决（无论是否调用 AI）都写 `trigger_log`，便于排查"为什么没分析"。
 
@@ -206,16 +341,19 @@ request(source, rule, force=False):读配置：mode_enabled[source]scheduled/ano
 
 - 单根 K 线：`Delta_t = 主动买入成交量_t - 主动卖出成交量_t`
 - 累计：`CVD_t = Σ(Delta_1..Delta_t)`
-- 现货与永续**分别累计、分别展示，禁止混用**；每市场以库中最早一根已收盘 K 线为起点、初值 0。
-- 精度二选一并强制标注 `precision`：`kline`（K 线 `taker_buy_base_volume` 等字段）与 `tick`（aggTrades 聚合）。禁止把 `kline` 标注为 `tick`。
+- 现货与永续**分别累计、分别展示，禁止混用**。
+- `kline` 与 `tick` 是**两条独立的累计序列**：各自以自身最早一根有效已收盘 K 线为起点、初值 0，**不强制同一起点**，**禁止拼接成一条连续曲线**。
+- 精度强制标注 `precision`：`kline`（K 线 `taker_buy_base_volume` 等字段计算）与 `tick`（由 `aggTrades` 聚合计算）。禁止把 `kline` 标注为 `tick`。
+- `aggTrades` 是**聚合成交数据**，不等同于未经聚合的原始逐笔成交；对外表述统一为"基于聚合成交计算的逐笔级 CVD"。
+- 前端提供精度切换，切换后分别展示各自的起始时间、数据完整性与 `precision` 标签。
 
 ### 6.8 异动默认阈值与冷却（与 PRD 第 13 节一致）
 
 | 项 | 默认值 | 计算口径 |
 |---|---|---|
-| 价格涨跌幅 | 15m 周期 ≥ 1% | 最近一根已收盘 15m K 线 `(close-open)/open` |
+| 价格涨跌幅 | abs(15m 涨跌幅) ≥ 1% | 最近一根已收盘 15m K 线 `(close-open)/open`，取绝对值，涨跌均触发 |
 | 成交量放大 | ≥ 近 20 根同周期均值 2 倍 | 最近 20 根已收盘同周期 K 线成交量算术平均 |
-| OI 变化率 | ≥ 3% | 相邻采样点 `(OI_t-OI_{t-1})/OI_{t-1}` |
+| OI 变化率 | abs(OI 变化率) ≥ 3% | 相邻采样点 `(OI_t-OI_{t-1})/OI_{t-1}`，取绝对值，增减均触发 |
 | 同类异动冷却 | 15 分钟 | 同一规则两次触发 AI 的最小间隔 |
 | 全局 AI 冷却 | 30 分钟 | 任意两次 AI 调用最小间隔 |
 
