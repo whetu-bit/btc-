@@ -76,7 +76,7 @@
 | 类别 | 表（概念名） | 说明 |
 |---|---|---|
 | 行情 | `kline` | 现货/合约、各周期 K 线；唯一键 (market, symbol, interval, open_time) 去重 |
-| 行情 | `trade_delta` | 逐笔聚合的主动买卖量（供 CVD），含区间与完整性标记 |
+| 行情 | `trade_delta` | 逐笔聚合的主动买卖量（供 CVD）：按市场（spot/futures）**分行存储**，单根 K 线 `delta = active_buy_vol - active_sell_vol`，含区间与完整性标记 |
 | 行情 | `derivative_snapshot` | OI、Funding Rate、多空账户比（按时间点） |
 | 指标 | `indicator_snapshot` | 各周期指标计算结果（RSI/MACD/OBV/量均/OI变化率等） |
 | 信号 | `divergence_signal` | 背离信号：类型、周期、两价格拐点、两指标拐点、确认状态 |
@@ -159,7 +159,7 @@ request(source, rule, force=False):读配置：mode_enabled[source]scheduled/ano
 |---|---|---|
 | 现货 K 线/价格 | `data-api.binance.vision`（REST + WS） | 已验证（公开只读） |
 | 合约 K 线/价格 | `fapi.binance.com`（REST + WS） | 已验证（公开只读） |
-| 逐笔成交（CVD） | `aggTrades` REST | 已验证（历史回溯有限，属免费受限） |
+| 逐笔成交（CVD） | `aggTrades` REST（现货/永续分别取） | 已验证（历史回溯有限，属免费受限；两市场分别累计，不混用） |
 | OI / Funding Rate / 多空账户比 | `fapi.binance.com` 公开端点 | 已验证（有粒度/频率限制） |
 | 备用现货源 | CoinGecko Demo | 待验证（仅作降级兜底） |
 
@@ -256,7 +256,7 @@ request(source, rule, force=False):读配置：mode_enabled[source]scheduled/ano
 |---|---|---|---|---|
 | T1 | Binance 在某些地区不可达 | 行情缺失 | 显示数据缺失；CoinGecko 降级（仅价格，无衍生品） | CoinGecko 待验证 |
 | T2 | Binance 限频/封禁 | 采集中断 | 令牌桶+退避；降低频率；WS 优先 | 已验证机制可行 |
-| T3 | aggTrades 历史回溯有限 | CVD 历史不完整 | 缩短区间 + 完整性标注；从接入时刻起累计 | 已验证（限制存在） |
+| T3 | aggTrades 历史回溯有限 | CVD 历史不完整 | 缩短区间 + 起始时间 + 完整性标注；每市场以最早一根已收盘 K 线为起点、初值 0 起累计；现货/永续分别累计不混用 | 已验证（限制存在） |
 | T4 | Windows Toast 库兼容性（Win10/11、Python 版本） | 桌面通知失败 | 网页通知中心兜底；实现期实测后定库（winotify/win10toast） | 待验证 |
 | T5 | Ollama 无独显性能差/不可用 | AI 增强缺失 | 规则兜底；桩实现验证调度；小模型或后接 | 待验证 |
 | T6 | YouTube 字幕自动获取 | 摘要缺数据 | 手动导入兜底；自动模块可关 | 高风险待验证 |
