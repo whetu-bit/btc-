@@ -60,6 +60,15 @@ while($i -lt $tokens.Count){
       Write-Output ("OPTION=" + $t)
       exit 0
     }
+    # --check-hash-based-pycs 需要消费后续参数（分离形式）；连写形式只跳过自身
+    if($t -eq '--check-hash-based-pycs'){
+      $i += 2
+      continue
+    }
+    if($t -match '^--check-hash-based-pycs=.*'){
+      $i += 1
+      continue
+    }
     if($t -eq '-W' -or $t -eq '-X'){
       $i += 2
       continue
