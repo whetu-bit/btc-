@@ -9,6 +9,7 @@ set "TOKENFILE=%ROOT%data\stop.token"
 set "PORT=8000"
 set "PS=powershell -NoProfile -ExecutionPolicy Bypass"
 set "STOPPED=0"
+set "FAILED=0"
 
 cd /d "%ROOT%"
 
@@ -27,8 +28,8 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr /R /C:":!PORT! .*LISTENING"')
   call :stop_pid %%P
 )
 
+if "!FAILED!"=="1" (echo [ERROR] Failed to stop this project instance. See messages above. & exit /b 1)
 if "!STOPPED!"=="1" (echo [OK] Stopped.) else (echo [INFO] No running instance of this project.)
-exit /b 0
 
 :stop_pid
 if "%~1"=="" exit /b 0
@@ -39,5 +40,7 @@ if not "!IS_OURS!"=="1" (
   exit /b 0
 )
 %PS% -File "%ROOT%scripts\stop_app.ps1" -TargetPid %~1 -RunPyPath "!RUNPY!" -StopTokenFile "!TOKENFILE!" -Port !PORT!
+if errorlevel 3 (echo [ERROR] Forced kill did not terminate PID %~1. & set "FAILED=1" & exit /b 0)
+if errorlevel 2 (echo [WARN] stop_app identity check failed for PID %~1. & set "FAILED=1" & exit /b 0)
 if not errorlevel 1 set "STOPPED=1"
 exit /b 0

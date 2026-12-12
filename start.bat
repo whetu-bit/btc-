@@ -35,13 +35,18 @@ if exist "!PIDFILE!" (
   del /f /q "!PIDFILE!" >nul 2>&1
 )
 
-rem 端口占用：区分是否本项目
+rem 端口占用：只陈述事实，不断言归属
 netstat -ano | findstr /R /C:":!PORT! .*LISTENING" >nul 2>&1
 if not errorlevel 1 (
   set "PORT_PID="
   for /f "tokens=5" %%P in ('netstat -ano ^| findstr /R /C:":!PORT! .*LISTENING"') do if not defined PORT_PID set "PORT_PID=%%P"
-  echo [ERROR] Port !PORT! is in use by PID=!PORT_PID!.
-  echo         Not this project instance. Refusing to start. Run stop.bat only if it is yours.
+  set "PORT_NAME=unknown"
+  if defined PORT_PID (
+    for /f "tokens=1 delims=," %%N in ('tasklist /FI "PID eq !PORT_PID!" /FO CSV /NH 2^>nul') do if not defined PORT_NAME_SET set "PORT_NAME=%%~N" & set "PORT_NAME_SET=1"
+  )
+  echo [ERROR] Port !PORT! is already in use. Cannot start.
+  echo         Occupying PID=!PORT_PID!  Process=!PORT_NAME!
+  echo         If it is this project, run stop.bat. Otherwise free the port or change PORT in .env
   exit /b 1
 )
 
