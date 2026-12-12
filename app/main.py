@@ -1,0 +1,57 @@
+"""FastAPI 应用入口：阶段 0 仅提供健康检查与前端空壳。"""
+from __future__ import annotations
+
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.config import BASE_DIR, settings
+from app.dao.db import Database
+from app.utils.logger import get_logger, setup_logging
+
+setup_logging(settings.log_dir, settings.log_level, settings.log_retention_days)
+logger = get_logger(__name__)
+
+database = Database(settings.db_path)
+STARTED_AT = time.time()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("启动 %s，监听 %s:%s", settings.app_name, settings.host, settings.port)
+    database.init()
+    yield
+    database.checkpoint()
+    logger.info("应用已停止，资源已释放")
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version="0.1.0",
+    description="BTC AI 行情研究助手 - 阶段 0：项目骨架与运行基础",
+    lifespan=lifespan,
+)
+
+
+@app.get("/health")
+def health() -> dict:
+    db = database.health()
+    return {
+        "status": "ok" if db.get("ok") else "degraded",
+        "app": settings.app_name,
+        "version": app.version,
+        "uptime_seconds": round(time.time() - STARTED_AT, 1),
+        "database": db,
+    }
+
+
+web_dir = BASE_DIR / "web"
+app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(str(web_dir / "index.html"))

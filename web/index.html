@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BTC 行情研究助手</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">BTC 行情研究助手</div>
+    <nav class="nav">
+      <span class="nav-item active">行情首页</span>
+      <span class="nav-item disabled">视频情报</span>
+      <span class="nav-item disabled">分析报告</span>
+      <span class="nav-item disabled">设置中心</span>
+    </nav>
+    <div class="status" id="status-badge">检查中…</div>
+  </header>
+
+  <main class="content">
+    <section class="panel">
+      <h2>阶段 0：项目骨架与运行基础</h2>
+      <p class="muted">本页为前端空壳，后续阶段将接入行情图表、指标与规则分析。</p>
+      <dl class="kv">
+        <dt>服务状态</dt><dd id="kv-status">—</dd>
+        <dt>运行时长</dt><dd id="kv-uptime">—</dd>
+        <dt>数据库</dt><dd id="kv-db">—</dd>
+        <dt>Schema 版本</dt><dd id="kv-schema">—</dd>
+      </dl>
+      <button id="btn-refresh" type="button">重新检查</button>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>本地运行 · localhost · 单用户</span>
+  </footer>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

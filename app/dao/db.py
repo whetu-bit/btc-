@@ -1,0 +1,84 @@
+"""SQLite 连接管理与初始化（标准库 sqlite3，WAL 模式）。"""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+_SCHEMA_VERSION = 1
+
+# 阶段 0 仅建立运行元信息表；业务表在后续阶段按 ARCHITECTURE 第四节添加。
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_event (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    level      TEXT NOT NULL,
+    event      TEXT NOT NULL,
+    detail     TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_event_created_at ON app_event(created_at);
+"""
+
+
+class Database:
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        self._initialized = False
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute("PRAGMA busy_timeout=10000;")
+        return conn
+
+    @contextmanager
+    def connection(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def init(self) -> None:
+        if self._initialized:
+            return
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connection() as conn:
+            conn.executescript(_SCHEMA_SQL)
+            row = conn.execute("SELECT value FROM schema_meta WHERE key='version'").fetchone()
+            if row is None:
+                conn.execute("INSERT INTO schema_meta(key, value) VALUES('version', ?)", (str(_SCHEMA_VERSION),))
+            logger.info("SQLite 初始化完成: %s (schema v%s)", self.db_path, _SCHEMA_VERSION)
+        self._initialized = True
+
+    def health(self) -> dict:
+        try:
+            with self.connection() as conn:
+                conn.execute("SELECT 1").fetchone()
+                version = conn.execute("SELECT value FROM schema_meta WHERE key='version'").fetchone()
+            return {
+                "ok": True,
+                "path": str(self.db_path),
+                "schema_version": version["value"] if version else None,
+            }
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("数据库健康检查失败")
+            return {"ok": False, "path": str(self.db_path), "error": str(exc)}
+
+    def checkpoint(self) -> None:
+        with self.connection() as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
