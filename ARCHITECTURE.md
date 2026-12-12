@@ -1,7 +1,7 @@
 # BTC AI 行情研究助手 — 技术方案（ARCHITECTURE）
 
-- 文档版本：v1.1（关键方案定稿同步版）
-- 对应 PRD：PRD.md v1.2
+- 文档版本：v1.2（第一版开发基线同步版）
+- 对应 PRD：PRD.md v1.3（已确认，第一版开发基线）
 - 项目性质：个人使用的开源工具（非商业产品）
 - 文档范围：技术栈、整体架构、目录结构、数据库初步设计、AI 触发机制、行情采集方案、开发顺序、风险。**不含代码实现**。
 - 标注约定：`已验证` / `待验证` / `高风险待验证`。未验证的能力不当作既成事实。
@@ -196,7 +196,7 @@
 | 类别 | 表（概念名） | 说明 |
 |---|---|---|
 | 行情 | `kline` | 现货/合约、各周期 K 线；唯一键 (market, symbol, interval, open_time) 去重 |
-| 行情 | `trade_delta` | 主动买卖量（供 CVD）：按市场（spot/futures）**分行存储**，单根 K 线 `delta = active_buy_vol - active_sell_vol`；含 `precision`(kline/tick)、区间、完整性标记 |
+| 行情 | `trade_delta` | 主动买卖量（供 CVD）：按市场（spot/futures）**分行存储**，单根 K 线 `delta = active_buy_vol - active_sell_vol`；含 `precision`(kline/tick)、区间、完整性标记；**唯一键 (market, symbol, interval, open_time, precision)**，确保现货/永续与 kline/tick 互不覆盖 |
 | 行情 | `derivative_snapshot` | OI、Funding Rate、多空账户比（按时间点） |
 | 指标 | `indicator_snapshot` | 各周期指标计算结果（RSI/MACD/OBV/量均/OI变化率等） |
 | 信号 | `divergence_signal` | 背离信号：类型、周期、两价格拐点、两指标拐点、确认状态 |
@@ -258,10 +258,10 @@ request(source, rule, force=False):
     1. 读配置 mode_enabled[source]
        - scheduled / anomaly 关闭 → 拒绝（不调 AI），记录原因，结束
        - manual 且 force=True 且允许绕过 → 跳到第 4 步
-    2. 全局 AI 冷却检查（任意两次 AI 调用的最小间隔，默认 30 分钟）
-       - now - last_ai_call_at < global_cooldown → 拒绝（冷却中），记录，结束
-    3. 同类异动去重检查（同类异动事件的去重窗，默认 15 分钟）
+    2. 同类异动去重检查（事件层去重窗，默认 15 分钟）
        - 同 rule 在 dedup_window 内已触发 → 拒绝（重复），记录，结束
+    3. 全局 AI 冷却检查（AI 调用层，任意两次 AI 调用的最短间隔，默认 30 分钟）
+       - now - last_ai_call_at < global_cooldown → 拒绝（冷却中），记录，结束
     4. 允许 → 调 AIService
     5. 更新 last_ai_call_at
     6. 写 trigger_log（是否调用、来源、原因、冷却状态）
@@ -354,8 +354,8 @@ request(source, rule, force=False):
 | 价格涨跌幅 | abs(15m 涨跌幅) ≥ 1% | 最近一根已收盘 15m K 线 `(close-open)/open`，取绝对值，涨跌均触发 |
 | 成交量放大 | ≥ 近 20 根同周期均值 2 倍 | 最近 20 根已收盘同周期 K 线成交量算术平均 |
 | OI 变化率 | abs(OI 变化率) ≥ 3% | 相邻采样点 `(OI_t-OI_{t-1})/OI_{t-1}`，取绝对值，增减均触发 |
-| 同类异动冷却 | 15 分钟 | 同一规则两次触发 AI 的最小间隔 |
-| 全局 AI 冷却 | 30 分钟 | 任意两次 AI 调用最小间隔 |
+| 同类异动去重窗 | 15 分钟 | 同一异动规则的**事件层去重窗口**，避免重复记录事件/重复通知/重复进入触发流程（不用于限制 AI 调用间隔） |
+| 全局 AI 冷却 | 30 分钟 | 限制任意两次 AI 调用之间的**最短间隔**，与异动类型无关 |
 
 以上默认值均可在设置中修改或关闭，持久化于 `settings` 表。
 
