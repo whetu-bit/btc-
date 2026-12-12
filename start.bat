@@ -12,6 +12,8 @@ set "RUNPY=%ROOT%run.py"
 set "PIDFILE=%ROOT%data\app.pid"
 set "PORT=8000"
 set "PS=powershell -NoProfile -ExecutionPolicy Bypass"
+set "NO_OPEN=0"
+if /I "%~1"=="--no-open" set "NO_OPEN=1"
 
 cd /d "%ROOT%"
 if not exist "%ROOT%data" mkdir "%ROOT%data"
@@ -26,7 +28,7 @@ if exist "!PIDFILE!" (
     for /f "delims=" %%R in ('%PS% -File "%ROOT%scripts\proc_identity.ps1" -TargetPid !OLD_PID! -RunPyPath "!RUNPY!" ^| findstr /B /C:"IS_OURS=1"') do set "IS_OURS=1"
     if "!IS_OURS!"=="1" (
       echo [INFO] Already running PID=!OLD_PID!
-      start "" "http://127.0.0.1:!PORT!/"
+      if "!NO_OPEN!"=="0" start "" "http://127.0.0.1:!PORT!/"
       exit /b 0
     ) else (
       echo [WARN] Stale pid file: PID !OLD_PID! is not this project. Removing pid file.
@@ -64,7 +66,7 @@ goto wait
 
 :ready
 echo [OK] Server up.
-start "" "http://127.0.0.1:!PORT!/"
+if "!NO_OPEN!"=="0" start "" "http://127.0.0.1:!PORT!/"
 exit /b 0
 
 :failed
