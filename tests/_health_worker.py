@@ -113,11 +113,9 @@ def main() -> int:
         result["cases"] = cases
         result["db_path"] = str(db_path)
         result["log_dir"] = str(log_dir)
+        # PID/Token 的一致性统一由主测试进程的前后快照校验（tests/test_health.py）。
+        # 此处不做存在性判断：用户可能正在运行本项目，这两个文件本就应该存在。
         result["ok"] = all(c["ok"] for c in cases)
-        result["pid_token_untouched"] = (
-            not (BASE_DIR / "data" / "app.pid").exists()
-            and not (BASE_DIR / "data" / "stop.token").exists()
-        )
     except Exception as exc:
         result["errors"].append(f"{type(exc).__name__}: {exc}")
         result["traceback"] = traceback.format_exc()
