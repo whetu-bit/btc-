@@ -45,6 +45,14 @@ while($i -lt $tokens.Count){
     break
   }
 
+  # 单独的 "-" 表示从标准输入执行代码，其后 token 均为 sys.argv，不是脚本入口
+  if($t -eq '-'){
+    Write-Output 'IS_OURS=0'
+    Write-Output 'REASON=stdin_script'
+    Write-Output 'OPTION=-'
+    exit 0
+  }
+
   if($t.StartsWith('-')){
     if($t -eq '-c' -or $t -eq '-m'){
       Write-Output 'IS_OURS=0'
