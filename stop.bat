@@ -42,5 +42,6 @@ if not "!IS_OURS!"=="1" (
 %PS% -File "%ROOT%scripts\stop_app.ps1" -TargetPid %~1 -RunPyPath "!RUNPY!" -StopTokenFile "!TOKENFILE!" -Port !PORT!
 if errorlevel 3 (echo [ERROR] Forced kill did not terminate PID %~1. & set "FAILED=1" & exit /b 0)
 if errorlevel 2 (echo [WARN] stop_app identity check failed for PID %~1. & set "FAILED=1" & exit /b 0)
+if errorlevel 1 (echo [ERROR] stop_app.ps1 failed with exit code !ERRORLEVEL! for PID %~1. & set "FAILED=1" & exit /b 0)
 if not errorlevel 1 set "STOPPED=1"
 exit /b 0

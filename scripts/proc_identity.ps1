@@ -33,14 +33,41 @@ $tokens = Split-Cmd $cmd
 Write-Output ("CMD=" + $cmd)
 if($tokens.Count -lt 2){ Write-Output 'IS_OURS=0'; Write-Output 'REASON=no_script_arg'; exit 0 }
 
-# 跳过解释器选项（-u / -X utf8 / -m 等），首个非选项 token 必须是脚本入口
+# 解析解释器选项，定位真正的脚本入口参数
+# -W / -X 会消费下一个 token 作为其值；-c / -m 表示无脚本文件
 $scriptArg = $null
-for($i=1; $i -lt $tokens.Count; $i++){
+$i = 1
+while($i -lt $tokens.Count){
   $t = $tokens[$i]
-  if($t.StartsWith('-')){ continue }
+
+  if($t -eq '--'){
+    if($i + 1 -lt $tokens.Count){ $scriptArg = $tokens[$i + 1] }
+    break
+  }
+
+  if($t.StartsWith('-')){
+    if($t -eq '-c' -or $t -eq '-m'){
+      Write-Output 'IS_OURS=0'
+      Write-Output 'REASON=no_script_file'
+      Write-Output ("OPTION=" + $t)
+      exit 0
+    }
+    if($t -eq '-W' -or $t -eq '-X'){
+      $i += 2
+      continue
+    }
+    if($t -match '^-[WX].+'){
+      $i += 1
+      continue
+    }
+    $i += 1
+    continue
+  }
+
   $scriptArg = $t
   break
 }
+
 if(-not $scriptArg){ Write-Output 'IS_OURS=0'; Write-Output 'REASON=no_script_arg'; exit 0 }
 Write-Output ("SCRIPT_ARG=" + $scriptArg)
 
@@ -50,7 +77,6 @@ try{
   if([IO.Path]::IsPathRooted($actual)){ $actual = [IO.Path]::GetFullPath($actual) }
 }catch{ }
 
-# 严格匹配脚本入口参数本身，不做子串包含判断
 if([string]::Equals($expected, $actual, [StringComparison]::OrdinalIgnoreCase)){
   Write-Output 'IS_OURS=1'
   exit 0
