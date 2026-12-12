@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,6 +50,8 @@ class Settings:
     log_dir: Path
     db_path: Path
     pid_file: Path
+    stop_token_file: Path
+    stop_token: str
 
     @property
     def db_url(self) -> str:
@@ -75,6 +78,8 @@ def load_settings() -> Settings:
         log_dir=log_dir,
         db_path=db_path,
         pid_file=data_dir / "app.pid",
+        stop_token_file=data_dir / "stop.token",
+        stop_token=os.getenv("STOP_TOKEN") or secrets.token_hex(16),
     )
 
 

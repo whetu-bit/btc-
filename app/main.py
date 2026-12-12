@@ -4,10 +4,11 @@ from __future__ import annotations
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import runtime
 from app.config import BASE_DIR, settings
 from app.dao.db import Database
 from app.utils.logger import get_logger, setup_logging
@@ -47,6 +48,20 @@ def health() -> dict:
         "database": db,
     }
 
+
+@app.post("/admin/shutdown", include_in_schema=False)
+def admin_shutdown(request: Request) -> dict:
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "localhost"}:
+        raise HTTPException(status_code=403, detail="local only")
+    token = request.headers.get("X-Stop-Token", "")
+    if token != settings.stop_token:
+        raise HTTPException(status_code=403, detail="invalid token")
+    ok = runtime.request_shutdown()
+    if not ok:
+        raise HTTPException(status_code=503, detail="server not ready")
+    logger.info("收到优雅关闭请求，开始释放资源")
+    return {"status": "shutting_down"}
 
 web_dir = BASE_DIR / "web"
 app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")

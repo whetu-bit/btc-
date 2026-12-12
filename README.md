@@ -100,13 +100,37 @@ start.bat 自动使用上述路径；路径不存在时回退到 PATH 中的 pyt
 
 ## 关闭
 
-双击 stop.bat。按两级定位，且只终止 python 进程：
+双击 stop.bat。关闭遵循「身份确认 → 优雅关闭 → 超时强杀」三步：
 
-1. 读取 data\app.pid，校验为 python.exe 后终止（含子进程）。
-2. 兜底扫描 8000 端口监听进程，同样校验为 python.exe 后终止。
+### 1. 身份确认（防止误杀）
 
-不会终止非 python 进程，也不会误杀其它项目的 python 进程。
+每个候选进程（pid 文件中的 PID、以及 8000 端口监听者）都必须通过身份校验，判定条件为**同时满足**：
 
+- 进程名为 `python.exe`；
+- 进程命令行包含本项目 `run.py` 的**绝对路径**（`scripts/proc_identity.ps1` 实现）。
+
+任一条件不满足即判定「非本项目进程」，输出 `[WARN] PID xxx is not this project. Skipped.`，**不终止该进程**。
+
+`start.bat` 同样使用该校验：pid 文件存在但指向其他 Python 进程时，输出 `[WARN] Stale pid file ...`，删除陈旧 pid 文件后正常启动，不会误判为「本项目已在运行」。
+
+### 2. 优雅关闭
+
+确认身份后，调用本机 `POST /admin/shutdown`（需 `data/stop.token` 中的一次性令牌，仅接受 127.0.0.1 / ::1），触发 uvicorn `should_exit`：
+
+- FastAPI `lifespan` 正常执行关闭流程；
+- 数据库执行 `wal_checkpoint(TRUNCATE)`，不留 `-wal` / `-shm` 残留；
+- `run.py` 的 `finally` 删除 pid 文件与令牌文件；
+- 最长等待 20 秒。
+
+### 3. 超时强杀
+
+若 20 秒内未退出，**再次校验身份**（防止 PID 复用）后才强制终止。
+
+### 结果说明
+
+- 本项目正常关闭：输出 `[OK] Stopped.`
+- 没有本项目实例：输出 `[INFO] No running instance of this project.`
+- 8000 端口被其他 Python 程序占用：`start.bat` 输出 `[ERROR] Port 8000 is in use by PID=xxx.` 并以 exit=1 拒绝启动；`stop.bat` 提示跳过，不会终止该进程。
 ## 运行期文件
 
 | 路径 | 说明 | 是否入库 |
