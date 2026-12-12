@@ -124,13 +124,13 @@ start.bat 自动使用上述路径；路径不存在时回退到 PATH 中的 pyt
 
 ### 3. 超时强杀
 
-若 20 秒内未退出，**再次校验身份**（防止 PID 复用）后才强制终止。
+若 20 秒内未退出，**再次校验身份**（防止 PID 复用）后才强制终止；强杀后再次确认进程是否已退出，若仍存活则输出 `[ERROR] Forced kill did not terminate PID xxx.` 且 `stop.bat` 返回非零退出码，不会误报 `[OK] Stopped.`。
 
 ### 结果说明
 
 - 本项目正常关闭：输出 `[OK] Stopped.`
 - 没有本项目实例：输出 `[INFO] No running instance of this project.`
-- 8000 端口被其他 Python 程序占用：`start.bat` 输出 `[ERROR] Port 8000 is in use by PID=xxx.` 并以 exit=1 拒绝启动；`stop.bat` 提示跳过，不会终止该进程。
+- 8000 端口被占用：`start.bat` 输出占用 PID 与进程名并以 exit=1 拒绝启动（仅陈述事实，不断言归属）；`stop.bat` 经身份校验后提示跳过，不会终止该进程。
 ## 运行期文件
 
 | 路径 | 说明 | 是否入库 |
