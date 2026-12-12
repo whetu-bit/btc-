@@ -60,7 +60,7 @@ class Settings:
 
 def load_settings() -> Settings:
     data_dir = BASE_DIR / "data"
-    log_dir = BASE_DIR / "logs"
+    log_dir = Path(os.getenv("LOG_DIR", str(BASE_DIR / "logs")))
     data_dir.mkdir(parents=True, exist_ok=True)
     log_dir.mkdir(parents=True, exist_ok=True)
     db_path = Path(os.getenv("DB_PATH", str(data_dir / "btc_research.db")))
