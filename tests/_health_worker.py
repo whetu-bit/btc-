@@ -22,6 +22,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 def _isolate_env(tmp_root: Path) -> None:
     os.environ["DB_PATH"] = str(tmp_root / "test.db")
     os.environ["LOG_DIR"] = str(tmp_root / "logs")
+    # 阶段 1 起 app.main 的 lifespan 会启动行情采集；健康测试禁止真实联网。
+    os.environ["MARKET_DISABLE_LIVE"] = "1"
 
 
 def _snapshot_root_handlers() -> list:
