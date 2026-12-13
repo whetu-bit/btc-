@@ -14,7 +14,7 @@ import os
 import logging
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 import websockets
 
@@ -85,17 +85,27 @@ class MarketChannel:
         kline_dao: KlineDao,
         state_dao: ChannelStateDao,
         interval: str,
+        on_kline: Callable[[Kline], None] | None = None,
     ) -> None:
         self.provider = provider
         self.kline_dao = kline_dao
         self.state_dao = state_dao
         self.market = provider.market
         self.interval = interval
+        self.on_kline = on_kline
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
         self.reconnects = 0
         self.connected = False
         self.last_error: str | None = None
+
+    def _publish_kline(self, kline: Kline) -> None:
+        if self.on_kline is None:
+            return
+        try:
+            self.on_kline(kline)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[%s/%s] K 线推送到前端失败: %s", self.market, self.interval, exc)
 
     # -------------------------------------------------------------- lifecycle
 
@@ -148,6 +158,7 @@ class MarketChannel:
         rows = await self.provider.fetch_klines(self.interval, limit=INITIAL_SYNC_BARS)
         if rows:
             self.kline_dao.upsert_many(rows)
+            self._publish_kline(rows[-1])
             self.kline_dao.close_stale(
                 self.market, SYMBOL, self.interval,
                 _now_ms() - INTERVAL_MS[self.interval],
@@ -178,6 +189,7 @@ class MarketChannel:
         )
         if rows:
             self.kline_dao.upsert_many(rows)
+            self._publish_kline(rows[-1])
         self.kline_dao.close_stale(
             self.market, SYMBOL, self.interval,
             now - INTERVAL_MS[self.interval],
@@ -278,6 +290,7 @@ class MarketChannel:
                 last_ws_at=_now_iso(),
                 last_kline_open_time=kline.open_time,
             )
+            self._publish_kline(kline)
             if kline.is_closed:
                 # 收盘后再做一次 REST 校正，确保与官方一致
                 try:
@@ -291,6 +304,7 @@ class MarketChannel:
         )
         if rows:
             self.kline_dao.upsert_many(rows)
+            self._publish_kline(rows[-1])
 
     # ---------------------------------------------------------------- state
 
@@ -339,6 +353,7 @@ class MarketService:
         self.state_dao = ChannelStateDao(database)
         self._channels: dict[tuple[str, str], MarketChannel] = {}
         self._providers: list[MarketProvider] = []
+        self._subscribers: dict[tuple[str, str], set[asyncio.Queue]] = {}
         self._started = False
 
     def _build(self) -> None:
@@ -355,6 +370,7 @@ class MarketService:
                     kline_dao=self.kline_dao,
                     state_dao=self.state_dao,
                     interval=interval,
+                    on_kline=self.publish_kline,
                 )
                 self._channels[(provider.market, interval)] = ch
 
@@ -387,6 +403,49 @@ class MarketService:
         self._subscribers.clear()
         self._started = False
         logger.info("MarketService 已停止")
+
+    # ------------------------------------------------------------ WebSocket
+
+    def subscribe_klines(self, market: str, interval: str) -> asyncio.Queue:
+        """注册一个指定市场/周期的前端订阅队列。"""
+        key = (market, interval)
+        queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+        self._subscribers.setdefault(key, set()).add(queue)
+        return queue
+
+    def unsubscribe_klines(
+        self, market: str, interval: str, queue: asyncio.Queue
+    ) -> None:
+        key = (market, interval)
+        subscribers = self._subscribers.get(key)
+        if not subscribers:
+            return
+        subscribers.discard(queue)
+        if not subscribers:
+            self._subscribers.pop(key, None)
+
+    def publish_kline(self, kline: Kline) -> None:
+        """把新 K 线推送给订阅相同市场/周期的前端连接。"""
+        subscribers = self._subscribers.get((kline.market, kline.interval), ())
+        if not subscribers:
+            return
+        message = {
+            "type": "kline",
+            "market": kline.market,
+            "interval": kline.interval,
+            "published_at": _now_iso(),
+            "kline": kline.as_dict(),
+        }
+        for queue in tuple(subscribers):
+            if queue.full():
+                try:
+                    queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                queue.put_nowait(message)
+            except asyncio.QueueFull:
+                logger.warning("前端 K 线订阅队列已满：%s/%s", kline.market, kline.interval)
 
     # --------------------------------------------------------------- queries
 
