@@ -36,7 +36,7 @@
       </div>
 
       <div class="chart-wrap">
-        <canvas id="kline-canvas"></canvas>
+        <div id="kline-chart" role="img" aria-label="BTCUSDT K线图"></div>
         <div class="chart-banner" id="chart-banner" hidden></div>
       </div>
 
@@ -56,9 +56,10 @@
   </main>
 
   <footer class="footer">
-    <span>本地运行 · localhost · 单用户</span>
+    <span>本地运行 · localhost · 单用户 · 图表由 <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> 提供</span>
   </footer>
 
+  <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
   <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

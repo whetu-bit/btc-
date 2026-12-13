@@ -384,6 +384,7 @@ class MarketService:
                 pass
         self._channels.clear()
         self._providers.clear()
+        self._subscribers.clear()
         self._started = False
         logger.info("MarketService 已停止")
 

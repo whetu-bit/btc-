@@ -231,7 +231,24 @@ def main() -> int:
             if prov.calls:
                 assert prov.calls[0]["start"] is not None
 
-        # ---------- 7. API 契约 ----------
+        # ---------- 7. WS 前端订阅广播 ----------
+        def case_ws_fanout():
+            svc = MarketService(database)
+
+            async def exercise():
+                queue = svc.subscribe_klines("spot", "15m")
+                sample = mk(1_700_100_000_000, close=123.5, is_closed=False)
+                svc.publish_kline(sample)
+                event = await asyncio.wait_for(queue.get(), timeout=1)
+                assert event["type"] == "kline"
+                assert event["market"] == "spot" and event["interval"] == "15m"
+                assert event["kline"]["close"] == 123.5
+                svc.unsubscribe_klines("spot", "15m", queue)
+                assert ("spot", "15m") not in svc._subscribers
+
+            asyncio.run(exercise())
+
+        # ---------- 8. API 契约 ----------
         def case_api():
             from fastapi.testclient import TestClient
             from app.main import app
@@ -263,6 +280,12 @@ def main() -> int:
                 assert r.status_code == 200
                 assert "channels" in r.json()
 
+                with c.websocket_connect("/api/ws/market?market=spot&interval=15m") as ws:
+                    event = ws.receive_json()
+                    assert event["type"] == "connected"
+                    assert event["market"] == "spot"
+                    assert event["interval"] == "15m"
+
         # ---------- 8. MarketService 生命周期（不联网） ----------
         def case_service_lifecycle_offline():
             # 只验证 start/stop 对通道对象的创建与清理；不真正连 WS
@@ -283,6 +306,7 @@ def main() -> int:
         _run_case("open_kline_can_be_updated", case_open_kline_can_be_updated, cases)
         _run_case("channel_state_upsert", case_channel_state, cases)
         _run_case("gap_fill", case_gap_fill, cases)
+        _run_case("ws_fanout", case_ws_fanout, cases)
         _run_case("api_contract", case_api, cases)
         _run_case("service_lifecycle_offline", case_service_lifecycle_offline, cases)
 

@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app import runtime
 from app.config import BASE_DIR, settings
 from app.api.market import router as market_router
+from app.api.ws import router as ws_router
 from app.dao.db import Database
 from app.services.market_service import MarketService
 from app.utils.logger import get_logger, setup_logging
@@ -71,6 +72,7 @@ def admin_shutdown(request: Request) -> dict:
     return {"status": "shutting_down"}
 
 app.include_router(market_router)
+app.include_router(ws_router)
 
 web_dir = BASE_DIR / "web"
 app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
