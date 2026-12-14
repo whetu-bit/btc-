@@ -7,6 +7,8 @@
 - 缺 BINANCE_API_KEY 时仅 top_* 两个指标标 no_api_key，其余照常。
 - 本地 TokenBucket 只做进程内节流，不等同 Binance IP 级限频保护。
 - API Key 只在内存，不写日志/数据库。
+- last_success_at 保留历史成功时间；no_api_key / request_error 状态下不可用它判断
+  当前数据新鲜度，是否可用只看 status_kind 与 missing。
 """
 from __future__ import annotations
 

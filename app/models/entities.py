@@ -196,6 +196,10 @@ class DerivativeStatus:
     - request_error：请求失败或不可用，missing=True，保留 last_success_at。
     - no_api_key：该指标需要 API Key 但未配置，missing=True，独立标记。
 
+    last_success_at 语义：仅表示"最近一次采集成功的时间"，历史值会保留。
+    当 status_kind 为 no_api_key / request_error 时，该字段不代表当前数据新鲜度，
+    不得用它判断数据是否最新；当前是否可用只看 status_kind 与 missing。
+
     另注：本地 TokenBucket 是进程内节流，不等同于 Binance IP 级限频。
     """
 
