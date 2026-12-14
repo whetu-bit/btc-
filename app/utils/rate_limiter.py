@@ -60,3 +60,15 @@ def spot_bucket() -> TokenBucket:
 def futures_bucket() -> TokenBucket:
     # 2400/min -> 40/s；用 70% 余量 -> 28/s，桶 240
     return TokenBucket(capacity=240, refill_per_second=28.0)
+
+
+def derivatives_bucket() -> TokenBucket:
+    """衍生品接口的本地限频（本进程内节流，不等同于 Binance IP 级限频保护）。
+
+    参考值（不是本进程的保护目标）：
+    - /futures/data/* 官方 IP 限频 1000/5min（≈3.3/s）
+    - /fapi/v1/premiumIndex 属 /fapi/v1/* 2400/min（≈40/s）
+    实际采集频率远低于此，本桶只做保守节流；真实 IP 限频由服务端强制，
+    不应把本桶当作完整的 IP 限频保护。
+    """
+    return TokenBucket(capacity=20, refill_per_second=5.0)

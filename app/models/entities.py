@@ -119,3 +119,107 @@ class KlineQuery:
             limit=limit,
             end_time=self.end_time,
         )
+
+
+# ---------------------------------------------------------------------------
+# 衍生品（Phase 2A）：OI / Funding Rate / 多空比
+# ---------------------------------------------------------------------------
+
+# 严格区分的 metric_type。不同口径不得合并。
+DERIV_METRIC_TYPES: tuple[str, ...] = (
+    "open_interest",
+    "funding_rate",
+    "global_long_short_account_ratio",
+    "top_long_short_account_ratio",
+    "top_long_short_position_ratio",
+)
+
+# ratio_scope：账户数口径 / 持仓量口径。规则分析与报告必须显式注明。
+DERIV_RATIO_SCOPE: dict[str, str] = {
+    "global_long_short_account_ratio": "account",
+    "top_long_short_account_ratio": "account",
+    "top_long_short_position_ratio": "position",
+}
+
+# 需要 BINANCE_API_KEY 的 metric（可独立缺失，不影响其他采集）
+DERIV_NEEDS_API_KEY: tuple[str, ...] = (
+    "top_long_short_account_ratio",
+    "top_long_short_position_ratio",
+)
+
+# 采集状态类型。区分"请求失败"与"周期无数据"。
+DERIV_STATUS_OK = "ok"
+DERIV_STATUS_EMPTY_CYCLE = "empty_cycle"
+DERIV_STATUS_REQUEST_ERROR = "request_error"
+DERIV_STATUS_NO_API_KEY = "no_api_key"
+
+
+@dataclass
+class DerivativeSnapshot:
+    """一条衍生品快照。ts 语义按 metric_type 不同：
+
+    - open_interest / *_long_short_*：ts = 接口返回的周期结束时间（毫秒 epoch）
+    - funding_rate：ts = next_funding_time（本次费率适用结算时间，毫秒 epoch）
+    """
+
+    metric_type: str
+    market: str
+    symbol: str
+    ts: int
+    value: float
+    extra: dict[str, Any] = field(default_factory=dict)
+    source: str = ""
+    missing: bool = False
+    completeness: str = "full"
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "metric_type": self.metric_type,
+            "market": self.market,
+            "symbol": self.symbol,
+            "ts": self.ts,
+            "value": self.value,
+            "extra": dict(self.extra),
+            "source": self.source,
+            "missing": self.missing,
+            "completeness": self.completeness,
+        }
+
+
+@dataclass
+class DerivativeStatus:
+    """一个衍生品 metric 的采集状态。
+
+    status_kind 语义：
+    - ok：最近一次请求成功且拿到数据。
+    - empty_cycle：请求成功但该周期无数据（OI 常见，非错误），保留上一有效快照。
+    - request_error：请求失败或不可用，missing=True，保留 last_success_at。
+    - no_api_key：该指标需要 API Key 但未配置，missing=True，独立标记。
+
+    另注：本地 TokenBucket 是进程内节流，不等同于 Binance IP 级限频。
+    """
+
+    metric_type: str
+    market: str = "futures"
+    status_kind: str = DERIV_STATUS_OK
+    connected: bool = False
+    last_success_at: str | None = None
+    last_error: str | None = None
+    missing: bool = False
+    source: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "metric_type": self.metric_type,
+            "market": self.market,
+            "status_kind": self.status_kind,
+            "connected": self.connected,
+            "missing": self.missing,
+            "last_success_at": self.last_success_at,
+            "last_error": self.last_error,
+            "source": self.source,
+        }
+        scope = DERIV_RATIO_SCOPE.get(self.metric_type)
+        if scope:
+            out["ratio_scope"] = scope
+        return out

@@ -10,7 +10,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 # 阶段 0 仅建立运行元信息表；业务表在后续阶段按 ARCHITECTURE 第四节添加。
 _SCHEMA_SQL = """
@@ -69,6 +69,44 @@ CREATE TABLE IF NOT EXISTS market_channel_state (
     reconnects        INTEGER NOT NULL DEFAULT 0,
     updated_at        TEXT    NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (market, interval)
+);
+
+-- v3: 衍生品快照（OI / Funding Rate / 多空比），按 metric_type 严格区分。
+--   metric_type: open_interest | funding_rate
+--              | global_long_short_account_ratio
+--              | top_long_short_account_ratio
+--              | top_long_short_position_ratio
+--   ts 语义：OI / 多空比 = 周期结束时间；funding_rate = next_funding_time
+CREATE TABLE IF NOT EXISTS derivative_snapshot (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    metric_type   TEXT    NOT NULL,
+    market        TEXT    NOT NULL,
+    symbol        TEXT    NOT NULL,
+    ts            INTEGER NOT NULL,
+    value         REAL    NOT NULL,
+    extra_json    TEXT,
+    source        TEXT    NOT NULL,
+    missing       INTEGER NOT NULL DEFAULT 0,
+    completeness  TEXT    NOT NULL DEFAULT 'full',
+    updated_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (metric_type, market, symbol, ts)
+);
+
+CREATE INDEX IF NOT EXISTS idx_deriv_snapshot_lookup
+    ON derivative_snapshot(metric_type, market, symbol, ts DESC);
+
+-- v3: 衍生品采集状态。区分 ok / empty_cycle / request_error / no_api_key。
+CREATE TABLE IF NOT EXISTS derivative_status (
+    metric_type       TEXT    NOT NULL,
+    market            TEXT    NOT NULL,
+    status_kind       TEXT    NOT NULL DEFAULT 'ok',
+    connected         INTEGER NOT NULL DEFAULT 0,
+    last_success_at   TEXT,
+    last_error        TEXT,
+    missing           INTEGER NOT NULL DEFAULT 0,
+    source            TEXT    NOT NULL DEFAULT '',
+    updated_at        TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (metric_type, market)
 );
 """
 
