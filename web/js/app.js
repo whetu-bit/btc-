@@ -1,4 +1,4 @@
-import { fetchKlines, fetchIndicators, fetchStatus } from './api.js';
+import { fetchKlines, fetchIndicators, fetchDivergences, fetchStatus } from './api.js';
 import { INDICATOR_HELP } from './indicator-help.js';
 import { CandlestickChart } from './chart.js';
 
@@ -41,6 +41,11 @@ const el = {
   helpTitle: document.getElementById('help-title'),
   helpBody: document.getElementById('help-body'),
   helpClose: document.getElementById('help-close'),
+  divState: document.getElementById('div-state'),
+  divPending: document.getElementById('div-pending'),
+  divConfirmed: document.getElementById('div-confirmed'),
+  divTotal: document.getElementById('div-total'),
+  divTbody: document.getElementById('div-tbody'),
 };
 
 function fmtTime(ms) {
@@ -88,6 +93,7 @@ function bindSeg(container, dataKey, attr) {
     }
     loadKlines().finally(restartMarketSocket);
     loadIndicators();
+    loadDivergences();
   });
 }
 
@@ -324,6 +330,91 @@ function closeHelp() {
   el.helpBody.innerHTML = '';
 }
 
+const DIV_INDICATOR_LABEL = { rsi: 'RSI', macd: 'MACD', obv: 'OBV', cvd: 'CVD' };
+const DIV_TYPE_LABEL = { bearish: '顶背离', bullish: '底背离' };
+const DIV_STATUS_LABEL = { pending: '待确认', confirmed: '已确认' };
+const DIV_STRENGTH_LABEL = { weak: '弱', medium: '中', strong: '强' };
+
+function escHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function fmtPrice(v) {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
+  return Number(v).toFixed(2);
+}
+
+function fmtIndicatorValue(indicator, v) {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
+  const n = Number(v);
+  if (indicator === 'rsi') return n.toFixed(2);
+  if (indicator === 'macd') return n.toFixed(3);
+  return n.toFixed(0);
+}
+
+function renderDivergences(data) {
+  const signals = Array.isArray(data.signals) ? data.signals : [];
+  const counts = data.status_counts || { pending: 0, confirmed: 0 };
+  el.divPending.textContent = counts.pending || 0;
+  el.divConfirmed.textContent = counts.confirmed || 0;
+  el.divTotal.textContent = signals.length;
+
+  if (data.missing) {
+    el.divState.textContent = '无 K 线数据';
+    el.divState.className = 'indicator-state warn';
+  } else if (!signals.length) {
+    el.divState.textContent = '无背离信号';
+    el.divState.className = 'indicator-state';
+  } else {
+    el.divState.textContent = '检测到 ' + signals.length + ' 条信号';
+    el.divState.className = 'indicator-state ok';
+  }
+
+  if (!signals.length) {
+    el.divTbody.innerHTML = '<tr><td colspan="8" class="muted div-empty">' +
+      (data.missing ? '暂无数据' : '当前窗口内未检测到背离') + '</td></tr>';
+    return;
+  }
+
+  const rows = signals.map((s) => {
+    const dir = escHtml(DIV_TYPE_LABEL[s.div_type] || s.div_type);
+    const ind = escHtml(DIV_INDICATOR_LABEL[s.indicator] || s.indicator);
+    const st = escHtml(DIV_STATUS_LABEL[s.status] || s.status);
+    const strength = escHtml(DIV_STRENGTH_LABEL[s.strength] || s.strength);
+    const t2 = fmtTime(s.p2_time);
+    const range = fmtPrice(s.price_low) + ' ~ ' + fmtPrice(s.price_high);
+    const pivots = fmtPrice(s.p1_price) + ' → ' + fmtPrice(s.p2_price);
+    const inds = fmtIndicatorValue(s.indicator, s.p1_indicator) + ' → ' +
+      fmtIndicatorValue(s.indicator, s.p2_indicator);
+    return '<tr>' +
+      '<td><span class="div-tag ' + escHtml(s.div_type) + '">' + dir + '</span></td>' +
+      '<td>' + ind + '</td>' +
+      '<td><span class="div-tag ' + escHtml(s.status) + '">' + st + '</span></td>' +
+      '<td><span class="div-tag ' + escHtml(s.strength) + '">' + strength + '</span></td>' +
+      '<td>' + escHtml(t2) + '</td>' +
+      '<td>' + escHtml(range) + '</td>' +
+      '<td>' + escHtml(pivots) + '</td>' +
+      '<td>' + escHtml(inds) + '</td>' +
+      '</tr>';
+  });
+  el.divTbody.innerHTML = rows.join('');
+}
+
+async function loadDivergences() {
+  el.divState.textContent = '加载中…';
+  el.divState.className = 'indicator-state';
+  try {
+    const data = await fetchDivergences(state.market, state.interval, 300);
+    renderDivergences(data);
+  } catch (err) {
+    el.divState.textContent = '背离不可用：' + err.message;
+    el.divState.className = 'indicator-state warn';
+    el.divTbody.innerHTML = '<tr><td colspan="8" class="muted div-empty">加载失败</td></tr>';
+  }
+}
+
 async function refreshStatusLight() {
   try {
     const status = await fetchStatus();
@@ -348,6 +439,7 @@ function init() {
 
   loadKlines().finally(restartMarketSocket);
   loadIndicators();
+  loadDivergences();
   // 状态信息低频轮询；K 线实时更新完全由 WebSocket 推送。
   window.setInterval(refreshStatusLight, 30000);
 

@@ -100,6 +100,41 @@
       </div>
     </div>
 
+    <section class="panel divergence-panel">
+      <div class="indicator-head">
+        <h2>背离检测</h2>
+        <span class="indicator-state" id="div-state">加载中…</span>
+      </div>
+      <p class="muted divergence-note">
+        价格与 RSI / MACD / OBV / CVD 的顶底背离。仅基于已收盘 K 线的已确认拐点，未收盘不参与判定。
+        <span class="hint">背离为形态类潜在信号，不构成交易建议</span>
+      </p>
+      <div class="div-summary" id="div-summary">
+        <span>待确认 <b id="div-pending">0</b></span>
+        <span>已确认 <b id="div-confirmed">0</b></span>
+        <span>总计 <b id="div-total">0</b></span>
+      </div>
+      <div class="div-table-wrap">
+        <table class="div-table" id="div-table">
+          <thead>
+            <tr>
+              <th>方向</th>
+              <th>指标</th>
+              <th>状态</th>
+              <th>强度</th>
+              <th>第二拐点时间</th>
+              <th>价格区间</th>
+              <th>拐点价格</th>
+              <th>拐点指标值</th>
+            </tr>
+          </thead>
+          <tbody id="div-tbody">
+            <tr><td colspan="8" class="muted">暂无信号</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="panel">
       <h2>阶段 1：行情采集与 K 线展示</h2>
       <p class="muted">数据来自 Binance 公开接口，本地 SQLite 去重存储，WebSocket 实时更新。</p>

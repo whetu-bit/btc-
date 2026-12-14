@@ -282,3 +282,72 @@ class IndicatorPoint:
             "delta": self.delta,
             "cvd": self.cvd,
         }
+
+# ---------------------------------------------------------------------------
+# 背离识别（Phase 2C）
+# ---------------------------------------------------------------------------
+
+# 参与背离判定的指标
+DIVERGENCE_INDICATORS: tuple[str, ...] = ("rsi", "macd", "obv", "cvd")
+
+# 背离类型：顶背离（bearish）/ 底背离（bullish）
+DIV_BEARISH = "bearish"
+DIV_BULLISH = "bullish"
+
+# 确认状态：confirmed = 第二个拐点之后价格已按背离方向走出来；
+# pending = 第二个拐点刚确认，尚未得到后续价格确认（不得当作已确认）。
+DIV_STATUS_PENDING = "pending"
+DIV_STATUS_CONFIRMED = "confirmed"
+
+# 信号强度：按价格与指标反向幅度差异的可靠分级，仅作参考，不构成交易建议。
+DIV_STRENGTH_WEAK = "weak"
+DIV_STRENGTH_MEDIUM = "medium"
+DIV_STRENGTH_STRONG = "strong"
+
+
+@dataclass(frozen=True)
+class DivergenceSignal:
+    """一条背离信号。两个拐点均取已确认（右侧已走出）的 pivot，避免重绘。"""
+
+    market: str
+    symbol: str
+    interval: str
+    indicator: str
+    div_type: str
+    status: str
+    strength: str
+    # 第一个（较早）拐点
+    p1_time: int
+    p1_price: float
+    p1_indicator: float
+    # 第二个（较晚）拐点
+    p2_time: int
+    p2_price: float
+    p2_indicator: float
+    # 确认信息
+    confirmed_at: int | None = None
+    confirm_price: float | None = None
+    # 价格区间（两拐点之间的极值），用于前端展示"价格区间"
+    price_low: float | None = None
+    price_high: float | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "market": self.market,
+            "symbol": self.symbol,
+            "interval": self.interval,
+            "indicator": self.indicator,
+            "div_type": self.div_type,
+            "status": self.status,
+            "strength": self.strength,
+            "p1_time": self.p1_time,
+            "p1_price": self.p1_price,
+            "p1_indicator": self.p1_indicator,
+            "p2_time": self.p2_time,
+            "p2_price": self.p2_price,
+            "p2_indicator": self.p2_indicator,
+            "confirmed_at": self.confirmed_at,
+            "confirm_price": self.confirm_price,
+            "price_low": self.price_low,
+            "price_high": self.price_high,
+        }

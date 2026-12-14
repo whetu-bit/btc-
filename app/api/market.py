@@ -121,6 +121,52 @@ def get_indicators(
     }
 
 
+@router.get("/divergences")
+def get_divergences(
+    market: str = Query(..., description="spot 或 futures"),
+    interval: str = Query(..., description="15m / 1h / 4h / 1d"),
+    limit: int = Query(300, ge=1, le=1000),
+) -> dict:
+    """价格与 RSI / MACD / OBV / CVD 的顶底背离。
+
+    只读取已存储的 K 线计算；信号为形态类"潜在信号"，不构成交易建议。
+    pending 表示第二拐点已确认但价格尚未确认，confirmed 表示已被后续价格确认。
+    """
+    if market not in MARKETS:
+        raise HTTPException(status_code=400, detail=f"market 必须是 {list(MARKETS)}")
+    if interval not in INTERVALS:
+        raise HTTPException(status_code=400, detail=f"interval 必须是 {list(INTERVALS)}")
+
+    from app.services.divergence_service import detect_divergences
+    from app.services.indicator_service import compute_indicators
+
+    svc = get_service()
+    klines = svc.query_klines(market, interval, limit=min(1000, limit + 64))
+    points = compute_indicators(klines)
+    signals = detect_divergences(
+        klines, points, market=market, symbol=SYMBOL, interval=interval,
+    )
+    # 只返回窗口内的信号（p2 落在本次查询区间内）
+    if klines:
+        earliest = klines[0].open_time
+        signals = [s for s in signals if s.p2_time >= earliest]
+
+    counts = {"pending": 0, "confirmed": 0}
+    for s in signals:
+        counts[s.status] = counts.get(s.status, 0) + 1
+
+    return {
+        "market": market,
+        "symbol": SYMBOL,
+        "interval": interval,
+        "missing": not klines,
+        "count": len(signals),
+        "status_counts": counts,
+        "note": "背离为形态类潜在信号，不构成确定性多空结论，也不构成交易建议。",
+        "signals": [s.as_dict() for s in signals],
+    }
+
+
 @router.get("/derivatives")
 def get_derivatives() -> dict:
     """衍生品快照：OI / Funding Rate / 三种多空比。
