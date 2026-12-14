@@ -1,4 +1,5 @@
-import { fetchKlines, fetchStatus } from './api.js';
+import { fetchKlines, fetchIndicators, fetchStatus } from './api.js';
+import { INDICATOR_HELP } from './indicator-help.js';
 import { CandlestickChart } from './chart.js';
 
 const state = {
@@ -24,6 +25,22 @@ const el = {
   last: document.getElementById('kv-last'),
   closed: document.getElementById('kv-closed'),
   conn: document.getElementById('kv-conn'),
+  indState: document.getElementById('indicator-state'),
+  indPrecision: document.getElementById('indicator-precision'),
+  indRsiMain: document.getElementById('ind-rsi-main'),
+  indRsiSub: document.getElementById('ind-rsi-sub'),
+  indMacdMain: document.getElementById('ind-macd-main'),
+  indMacdSub: document.getElementById('ind-macd-sub'),
+  indObvMain: document.getElementById('ind-obv-main'),
+  indObvSub: document.getElementById('ind-obv-sub'),
+  indVolMain: document.getElementById('ind-vol-main'),
+  indVolSub: document.getElementById('ind-vol-sub'),
+  indCvdMain: document.getElementById('ind-cvd-main'),
+  indCvdSub: document.getElementById('ind-cvd-sub'),
+  helpModal: document.getElementById('help-modal'),
+  helpTitle: document.getElementById('help-title'),
+  helpBody: document.getElementById('help-body'),
+  helpClose: document.getElementById('help-close'),
 };
 
 function fmtTime(ms) {
@@ -70,6 +87,7 @@ function bindSeg(container, dataKey, attr) {
       b.classList.toggle('active', b === btn);
     }
     loadKlines().finally(restartMarketSocket);
+    loadIndicators();
   });
 }
 
@@ -229,6 +247,83 @@ function restartMarketSocket() {
   connectMarketSocket(state.socketGeneration);
 }
 
+function fmtNum(v, digits = 2) {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
+  return Number(v).toFixed(digits);
+}
+
+function setIndState(text, kind) {
+  el.indState.textContent = text;
+  el.indState.className = 'indicator-state' + (kind ? ' ' + kind : '');
+}
+
+function renderIndicators(data) {
+  const latest = data.latest || null;
+  const insufficient = data.status !== 'ok';
+  el.indPrecision.textContent = 'CVD 精度：' + (data.precision === 'tick' ? '逐笔级' : 'K 线级');
+
+  if (!latest) {
+    for (const node of [el.indRsiMain, el.indMacdMain, el.indObvMain, el.indVolMain, el.indCvdMain]) {
+      node.textContent = '—';
+    }
+    for (const node of [el.indRsiSub, el.indMacdSub, el.indObvSub, el.indVolSub, el.indCvdSub]) {
+      node.textContent = '数据不足';
+    }
+    setIndState('数据不足（需至少 ' + (data.warmup_bars || 34) + ' 根）', 'warn');
+    return;
+  }
+
+  el.indRsiMain.textContent = 'RSI14 ' + fmtNum(latest.rsi14);
+  el.indRsiSub.textContent = '6: ' + fmtNum(latest.rsi6) + ' · 24: ' + fmtNum(latest.rsi24);
+
+  el.indMacdMain.textContent = 'DIF ' + fmtNum(latest.macd_dif, 3);
+  const hist = Number(latest.macd_hist);
+  const histCls = Number.isFinite(hist) ? (hist >= 0 ? 'pos' : 'neg') : '';
+  el.indMacdSub.innerHTML = 'DEA ' + fmtNum(latest.macd_dea, 3) +
+    ' · 柱 <span class="' + histCls + '">' + fmtNum(latest.macd_hist, 3) + '</span>';
+
+  el.indObvMain.textContent = fmtNum(latest.obv, 0);
+  el.indObvSub.textContent = latest.is_closed ? '已收盘' : '未收盘（实时）';
+
+  el.indVolMain.textContent = fmtNum(latest.volume_ma20, 2);
+  const ratio = (latest.volume_ma20 && Number(latest.volume_ma20) > 0)
+    ? (Number(latest.volume) / Number(latest.volume_ma20)) : null;
+  el.indVolSub.textContent = ratio === null ? '量均 20 根' : '当前量 ' + ratio.toFixed(2) + '× 量均';
+
+  el.indCvdMain.textContent = fmtNum(latest.cvd, 2);
+  el.indCvdSub.textContent = 'Delta ' + fmtNum(latest.delta, 2);
+
+  setIndState(insufficient ? '部分指标数据不足' : '指标就绪', insufficient ? 'warn' : 'ok');
+}
+
+async function loadIndicators() {
+  setIndState('加载中…', '');
+  try {
+    const data = await fetchIndicators(state.market, state.interval, 300);
+    renderIndicators(data);
+  } catch (err) {
+    setIndState('指标不可用：' + err.message, 'warn');
+  }
+}
+
+function openHelp(key) {
+  const info = INDICATOR_HELP[key];
+  if (!info) return;
+  el.helpTitle.textContent = info.title;
+  const parts = [];
+  for (const [label, text] of info.sections) {
+    parts.push('<h4>' + label + '</h4>');
+    parts.push('<p>' + text + '</p>');
+  }
+  el.helpBody.innerHTML = parts.join('');
+  el.helpModal.hidden = false;
+}
+
+function closeHelp() {
+  el.helpModal.hidden = true;
+  el.helpBody.innerHTML = '';
+}
+
 async function refreshStatusLight() {
   try {
     const status = await fetchStatus();
@@ -252,8 +347,21 @@ function init() {
   el.btnReload.addEventListener('click', loadKlines);
 
   loadKlines().finally(restartMarketSocket);
+  loadIndicators();
   // 状态信息低频轮询；K 线实时更新完全由 WebSocket 推送。
   window.setInterval(refreshStatusLight, 30000);
+
+  // 指标说明弹窗
+  document.querySelectorAll('button.help[data-help]').forEach((btn) => {
+    btn.addEventListener('click', () => openHelp(btn.getAttribute('data-help')));
+  });
+  el.helpClose.addEventListener('click', closeHelp);
+  el.helpModal.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-close]')) closeHelp();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !el.helpModal.hidden) closeHelp();
+  });
 }
 
 init();

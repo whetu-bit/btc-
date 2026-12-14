@@ -49,6 +49,56 @@
       </dl>
     </section>
 
+    <section class="panel indicator-panel">
+      <div class="indicator-head">
+        <h2>技术指标</h2>
+        <span class="indicator-state" id="indicator-state">加载中…</span>
+      </div>
+      <p class="muted indicator-note">
+        RSI / MACD / OBV / 量均 / CVD 基于已存储 K 线计算，数据不足时留空不伪造。
+        <span class="hint" id="indicator-precision">CVD 精度：K 线级</span>
+      </p>
+      <div class="indicator-grid">
+        <div class="ind-card">
+          <div class="ind-title">RSI<button type="button" class="help" data-help="rsi">?</button></div>
+          <div class="ind-main" id="ind-rsi-main">—</div>
+          <div class="ind-sub" id="ind-rsi-sub">—</div>
+        </div>
+        <div class="ind-card">
+          <div class="ind-title">MACD<button type="button" class="help" data-help="macd">?</button></div>
+          <div class="ind-main" id="ind-macd-main">—</div>
+          <div class="ind-sub" id="ind-macd-sub">—</div>
+        </div>
+        <div class="ind-card">
+          <div class="ind-title">OBV<button type="button" class="help" data-help="obv">?</button></div>
+          <div class="ind-main" id="ind-obv-main">—</div>
+          <div class="ind-sub" id="ind-obv-sub">—</div>
+        </div>
+        <div class="ind-card">
+          <div class="ind-title">量均<button type="button" class="help" data-help="volume">?</button></div>
+          <div class="ind-main" id="ind-vol-main">—</div>
+          <div class="ind-sub" id="ind-vol-sub">—</div>
+        </div>
+        <div class="ind-card">
+          <div class="ind-title">CVD<button type="button" class="help" data-help="cvd">?</button></div>
+          <div class="ind-main" id="ind-cvd-main">—</div>
+          <div class="ind-sub" id="ind-cvd-sub">—</div>
+        </div>
+      </div>
+      <p class="muted indicator-foot">OI 变化率与 Funding Rate 属衍生品数据，见 <code>/api/market/derivatives</code>，本阶段不做逐根指标计算。</p>
+    </section>
+
+    <div class="help-modal" id="help-modal" hidden>
+      <div class="help-backdrop" data-close="1"></div>
+      <div class="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <div class="help-header">
+          <h3 id="help-title">指标说明</h3>
+          <button type="button" class="help-close" id="help-close" aria-label="关闭">×</button>
+        </div>
+        <div class="help-body" id="help-body"></div>
+      </div>
+    </div>
+
     <section class="panel">
       <h2>阶段 1：行情采集与 K 线展示</h2>
       <p class="muted">数据来自 Binance 公开接口，本地 SQLite 去重存储，WebSocket 实时更新。</p>
