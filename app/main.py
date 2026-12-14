@@ -13,6 +13,7 @@ from app.config import BASE_DIR, settings
 from app.api.market import router as market_router
 from app.api.ws import router as ws_router
 from app.dao.db import Database
+from app.services.derivative_service import DerivativeService
 from app.services.market_service import MarketService
 from app.utils.logger import get_logger, setup_logging
 
@@ -21,6 +22,13 @@ logger = get_logger(__name__)
 
 database = Database(settings.db_path)
 market_service = MarketService(database)
+derivative_service = DerivativeService(
+    database,
+    api_key=settings.binance_api_key,
+    poll_stats_sec=settings.deriv_poll_stats_sec,
+    poll_funding_sec=settings.deriv_poll_funding_sec,
+    period=settings.deriv_period,
+)
 STARTED_AT = time.time()
 
 
@@ -29,9 +37,11 @@ async def lifespan(app: FastAPI):
     logger.info("启动 %s，监听 %s:%s", settings.app_name, settings.host, settings.port)
     database.init()
     await market_service.start()
+    await derivative_service.start()
     try:
         yield
     finally:
+        await derivative_service.stop()
         await market_service.stop()
         database.checkpoint()
         logger.info("应用已停止，资源已释放")

@@ -14,6 +14,11 @@ def get_service() -> MarketService:
     return market_service
 
 
+def get_derivative_service():
+    from app.main import derivative_service  # 延迟导入，避免循环
+    return derivative_service
+
+
 @router.get("/symbols")
 def list_symbols() -> dict:
     return {"symbol": SYMBOL, "markets": list(MARKETS), "intervals": list(INTERVALS)}
@@ -78,3 +83,14 @@ def get_status() -> dict:
         "symbol": SYMBOL,
         "channels": channels,
     }
+
+
+@router.get("/derivatives")
+def get_derivatives() -> dict:
+    """衍生品快照：OI / Funding Rate / 三种多空比。
+
+    各 metric 独立状态，互不影响；单 metric 失败时 missing=true 并保留
+    上次成功时间，不伪造数据。
+    """
+    svc = get_derivative_service()
+    return svc.snapshot()
