@@ -25,3 +25,13 @@ export async function fetchIndicators(market, interval, limit = 300) {
   }
   return resp.json();
 }
+export async function fetchDivergences(market, interval, limit = 300) {
+  const url = `/api/market/divergences?market=${encodeURIComponent(market)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
+  const resp = await fetch(url, { cache: 'no-store' });
+  if (!resp.ok) {
+    let detail = '';
+    try { detail = (await resp.json()).detail || ''; } catch { /* ignore */ }
+    throw new Error(`HTTP ${resp.status}${detail ? ' - ' + detail : ''}`);
+  }
+  return resp.json();
+}
