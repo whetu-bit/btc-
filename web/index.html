@@ -19,23 +19,47 @@
   </header>
 
   <main class="content">
-    <section class="panel">
-      <h2>阶段 0：项目骨架与运行基础</h2>
-      <p class="muted">本页为前端空壳，后续阶段将接入行情图表、指标与规则分析。</p>
-      <dl class="kv">
-        <dt>服务状态</dt><dd id="kv-status">—</dd>
-        <dt>运行时长</dt><dd id="kv-uptime">—</dd>
-        <dt>数据库</dt><dd id="kv-db">—</dd>
-        <dt>Schema 版本</dt><dd id="kv-schema">—</dd>
+    <section class="panel chart-panel">
+      <div class="chart-toolbar">
+        <div class="seg" id="market-seg">
+          <button type="button" data-market="spot" class="active">现货</button>
+          <button type="button" data-market="futures">永续</button>
+        </div>
+        <div class="seg" id="interval-seg">
+          <button type="button" data-interval="15m">15m</button>
+          <button type="button" data-interval="1h">1h</button>
+          <button type="button" data-interval="4h" class="active">4h</button>
+          <button type="button" data-interval="1d">1d</button>
+        </div>
+        <div class="meta" id="chart-meta">—</div>
+        <button type="button" id="btn-reload" class="ghost">刷新</button>
+      </div>
+
+      <div class="chart-wrap">
+        <div id="kline-chart" role="img" aria-label="BTCUSDT K线图"></div>
+        <div class="chart-banner" id="chart-banner" hidden></div>
+      </div>
+
+      <dl class="kv chart-kv">
+        <dt>数据来源</dt><dd id="kv-source">—</dd>
+        <dt>最后更新</dt><dd id="kv-updated">—</dd>
+        <dt>最新K线</dt><dd id="kv-last">—</dd>
+        <dt>K线状态</dt><dd id="kv-closed">—</dd>
+        <dt>连接状态</dt><dd id="kv-conn">—</dd>
       </dl>
-      <button id="btn-refresh" type="button">重新检查</button>
+    </section>
+
+    <section class="panel">
+      <h2>阶段 1：行情采集与 K 线展示</h2>
+      <p class="muted">数据来自 Binance 公开接口，本地 SQLite 去重存储，WebSocket 实时更新。</p>
     </section>
   </main>
 
   <footer class="footer">
-    <span>本地运行 · localhost · 单用户</span>
+    <span>本地运行 · localhost · 单用户 · 图表由 <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> 提供</span>
   </footer>
 
+  <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
   <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

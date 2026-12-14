@@ -10,7 +10,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 
 # 阶段 0 仅建立运行元信息表；业务表在后续阶段按 ARCHITECTURE 第四节添加。
 _SCHEMA_SQL = """
@@ -28,6 +28,48 @@ CREATE TABLE IF NOT EXISTS app_event (
 );
 
 CREATE INDEX IF NOT EXISTS idx_app_event_created_at ON app_event(created_at);
+
+-- v2: 行情 K 线。唯一键 (market, symbol, interval, open_time) 保证去重。
+CREATE TABLE IF NOT EXISTS kline (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    market        TEXT    NOT NULL,
+    symbol        TEXT    NOT NULL,
+    interval      TEXT    NOT NULL,
+    open_time     INTEGER NOT NULL,
+    close_time    INTEGER NOT NULL,
+    open          REAL    NOT NULL,
+    high          REAL    NOT NULL,
+    low           REAL    NOT NULL,
+    close         REAL    NOT NULL,
+    volume        REAL    NOT NULL,
+    quote_volume  REAL    NOT NULL,
+    trade_count   INTEGER NOT NULL,
+    taker_buy_base  REAL  NOT NULL,
+    taker_buy_quote REAL  NOT NULL,
+    is_closed     INTEGER NOT NULL DEFAULT 0,
+    source        TEXT    NOT NULL,
+    updated_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (market, symbol, interval, open_time)
+);
+
+CREATE INDEX IF NOT EXISTS idx_kline_lookup
+    ON kline(market, symbol, interval, open_time DESC);
+
+-- v2: 每个 (market, interval) 的采集状态，前端据此显示来源/更新时间/缺失。
+CREATE TABLE IF NOT EXISTS market_channel_state (
+    market            TEXT    NOT NULL,
+    interval          TEXT    NOT NULL,
+    connected         INTEGER NOT NULL DEFAULT 0,
+    last_ws_at        TEXT,
+    last_rest_at      TEXT,
+    last_kline_open_time INTEGER,
+    last_error        TEXT,
+    missing           INTEGER NOT NULL DEFAULT 0,
+    source            TEXT    NOT NULL DEFAULT '',
+    reconnects        INTEGER NOT NULL DEFAULT 0,
+    updated_at        TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (market, interval)
+);
 """
 
 
@@ -62,6 +104,8 @@ class Database:
             row = conn.execute("SELECT value FROM schema_meta WHERE key='version'").fetchone()
             if row is None:
                 conn.execute("INSERT INTO schema_meta(key, value) VALUES('version', ?)", (str(_SCHEMA_VERSION),))
+            elif int(row["value"]) < _SCHEMA_VERSION:
+                conn.execute("UPDATE schema_meta SET value=? WHERE key='version'", (str(_SCHEMA_VERSION),))
             logger.info("SQLite 初始化完成: %s (schema v%s)", self.db_path, _SCHEMA_VERSION)
         self._initialized = True
 

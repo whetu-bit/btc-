@@ -1,0 +1,80 @@
+"""行情 API：K 线查询与采集状态。只做参数校验与调用编排。"""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Query
+
+from app.models.entities import INTERVALS, MARKETS, SYMBOL
+from app.services.market_service import MarketService
+
+router = APIRouter(prefix="/api/market", tags=["market"])
+
+
+def get_service() -> MarketService:
+    from app.main import market_service  # 延迟导入，避免循环
+    return market_service
+
+
+@router.get("/symbols")
+def list_symbols() -> dict:
+    return {"symbol": SYMBOL, "markets": list(MARKETS), "intervals": list(INTERVALS)}
+
+
+@router.get("/klines")
+def get_klines(
+    market: str = Query(..., description="spot 或 futures"),
+    interval: str = Query(..., description="15m / 1h / 4h / 1d"),
+    limit: int = Query(300, ge=1, le=1000),
+    end_time: int | None = Query(None, description="毫秒 epoch，可选"),
+) -> dict:
+    if market not in MARKETS:
+        raise HTTPException(status_code=400, detail=f"market 必须是 {list(MARKETS)}")
+    if interval not in INTERVALS:
+        raise HTTPException(status_code=400, detail=f"interval 必须是 {list(INTERVALS)}")
+
+    svc = get_service()
+    klines = svc.query_klines(market, interval, limit=limit, end_time=end_time)
+    state = None
+    for ch in svc.channels_snapshot():
+        if ch["market"] == market and ch["interval"] == interval:
+            state = ch
+            break
+
+    # 数据缺失判定：无数据，或通道明确 missing
+    missing = not klines or bool(state and state.get("missing"))
+    return {
+        "market": market,
+        "symbol": SYMBOL,
+        "interval": interval,
+        "count": len(klines),
+        "missing": missing,
+        "source": (state or {}).get("source") or (klines[-1].source if klines else None),
+        "last_ws_at": (state or {}).get("last_ws_at"),
+        "last_rest_at": (state or {}).get("last_rest_at"),
+        "last_error": (state or {}).get("last_error"),
+        "klines": [
+            {
+                "open_time": k.open_time,
+                "close_time": k.close_time,
+                "open": k.open,
+                "high": k.high,
+                "low": k.low,
+                "close": k.close,
+                "volume": k.volume,
+                "is_closed": k.is_closed,
+                "source": k.source,
+            }
+            for k in klines
+        ],
+    }
+
+
+@router.get("/status")
+def get_status() -> dict:
+    svc = get_service()
+    channels = svc.channels_snapshot()
+    any_missing = any(c.get("missing") for c in channels)
+    return {
+        "ok": not any_missing,
+        "symbol": SYMBOL,
+        "channels": channels,
+    }
