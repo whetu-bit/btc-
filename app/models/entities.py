@@ -227,3 +227,58 @@ class DerivativeStatus:
         if scope:
             out["ratio_scope"] = scope
         return out
+
+# ---------------------------------------------------------------------------
+# 技术指标（Phase 2B）：RSI / MACD / OBV / 量均 / CVD(kline 精度)
+# 说明：衍生品类（OI 变化率 / Funding）不逐根计算，直接复用 DerivativeService 快照。
+# ---------------------------------------------------------------------------
+
+RSI_PERIODS: tuple[int, ...] = (6, 14, 24)
+MACD_FAST = 12
+MACD_SLOW = 26
+MACD_SIGNAL = 9
+VOLUME_MA_PERIOD = 20
+
+# 指标序列状态：ok / insufficient_history（数据不足，不伪造）
+INDICATOR_STATUS_OK = "ok"
+INDICATOR_STATUS_INSUFFICIENT = "insufficient_history"
+
+
+@dataclass(frozen=True)
+class IndicatorPoint:
+    """一根 K 线对应的指标值。None 表示该点数据不足，禁止伪造。"""
+
+    open_time: int
+    close_time: int
+    close: float
+    is_closed: bool
+    volume: float
+    rsi6: float | None = None
+    rsi14: float | None = None
+    rsi24: float | None = None
+    macd_dif: float | None = None
+    macd_dea: float | None = None
+    macd_hist: float | None = None
+    volume_ma20: float | None = None
+    obv: float | None = None
+    delta: float | None = None
+    cvd: float | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "open_time": self.open_time,
+            "close_time": self.close_time,
+            "close": self.close,
+            "is_closed": self.is_closed,
+            "volume": self.volume,
+            "rsi6": self.rsi6,
+            "rsi14": self.rsi14,
+            "rsi24": self.rsi24,
+            "macd_dif": self.macd_dif,
+            "macd_dea": self.macd_dea,
+            "macd_hist": self.macd_hist,
+            "volume_ma20": self.volume_ma20,
+            "obv": self.obv,
+            "delta": self.delta,
+            "cvd": self.cvd,
+        }

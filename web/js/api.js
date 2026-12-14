@@ -15,3 +15,13 @@ export async function fetchStatus() {
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   return resp.json();
 }
+export async function fetchIndicators(market, interval, limit = 300) {
+  const url = `/api/market/indicators?market=${encodeURIComponent(market)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
+  const resp = await fetch(url, { cache: 'no-store' });
+  if (!resp.ok) {
+    let detail = '';
+    try { detail = (await resp.json()).detail || ''; } catch { /* ignore */ }
+    throw new Error(`HTTP ${resp.status}${detail ? ' - ' + detail : ''}`);
+  }
+  return resp.json();
+}

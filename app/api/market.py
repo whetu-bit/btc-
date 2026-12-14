@@ -85,6 +85,42 @@ def get_status() -> dict:
     }
 
 
+@router.get("/indicators")
+def get_indicators(
+    market: str = Query(..., description="spot 或 futures"),
+    interval: str = Query(..., description="15m / 1h / 4h / 1d"),
+    limit: int = Query(300, ge=1, le=1000),
+) -> dict:
+    """技术指标序列：RSI(6/14/24)、MACD、OBV、量均、K 线级 CVD。
+
+    只读取已存储的 K 线，不触发新的采集；数据不足的点返回 null，不伪造。
+    """
+    if market not in MARKETS:
+        raise HTTPException(status_code=400, detail=f"market 必须是 {list(MARKETS)}")
+    if interval not in INTERVALS:
+        raise HTTPException(status_code=400, detail=f"interval 必须是 {list(INTERVALS)}")
+
+    from app.services.indicator_service import compute_indicators, compute_summary
+
+    svc = get_service()
+    # 多取预热根数，保证返回窗口内指标完整
+    klines = svc.query_klines(market, interval, limit=min(1000, limit + 64))
+    points = compute_indicators(klines)
+    points = points[-limit:]
+    summary = compute_summary(points)
+    return {
+        "market": market,
+        "symbol": SYMBOL,
+        "interval": interval,
+        "missing": not klines,
+        "status": summary["status"],
+        "warmup_bars": summary["warmup_bars"],
+        "latest": summary["latest"],
+        "precision": "kline",
+        "points": [p.as_dict() for p in points],
+    }
+
+
 @router.get("/derivatives")
 def get_derivatives() -> dict:
     """衍生品快照：OI / Funding Rate / 三种多空比。
