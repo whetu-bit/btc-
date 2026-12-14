@@ -286,6 +286,35 @@ def main() -> int:
                     assert event["market"] == "spot"
                     assert event["interval"] == "15m"
 
+                    # Publish from the TestClient's event-loop thread so the same
+                    # asyncio.Queue used by the endpoint receives the event safely.
+                    from app.main import market_service
+                    sample = Kline(
+                        market="spot",
+                        symbol="BTCUSDT",
+                        interval="15m",
+                        open_time=1_700_100_000_000,
+                        close_time=1_700_100_899_999,
+                        open=100.0,
+                        high=124.0,
+                        low=99.0,
+                        close=123.5,
+                        volume=10.0,
+                        quote_volume=1235.0,
+                        trade_count=5,
+                        taker_buy_base=4.0,
+                        taker_buy_quote=494.0,
+                        is_closed=False,
+                        source="test",
+                    )
+                    c.portal.call(market_service.publish_kline, sample)
+                    pushed = ws.receive_json()
+                    assert pushed["type"] == "kline"
+                    assert pushed["market"] == "spot"
+                    assert pushed["interval"] == "15m"
+                    assert pushed["kline"]["close"] == 123.5
+                    assert pushed["kline"]["is_closed"] is False
+
         # ---------- 8. MarketService 生命周期（不联网） ----------
         def case_service_lifecycle_offline():
             # 只验证 start/stop 对通道对象的创建与清理；不真正连 WS
