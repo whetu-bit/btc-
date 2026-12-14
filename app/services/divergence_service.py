@@ -103,19 +103,58 @@ def _strength(price_delta_ratio: float, ind_delta_ratio: float, gap: int) -> str
     return DIV_STRENGTH_WEAK
 
 
+def _indicator_delta_ratio(indicator: str, series: list[float | None], i: int, j: int) -> float:
+    """指标反向变化幅度（归一化），过滤极微弱背离。
+
+    - 有界/零点类指标（RSI、MACD）：用相对变化 abs(ind2-ind1)/abs(ind1)。
+      这类指标数值本身有界或围绕零点，起点不影响比例。
+    - 累计型指标（OBV、CVD）：数值依赖累计起点，绝对百分比会随起点漂移。
+      改用两拐点区间内指标序列的极差做归一化：
+          ratio = abs(ind2 - ind1) / (区间最大值 - 区间最小值)
+      该比值只由区间内的相对形态决定，平移/改变历史起点不会改变判定。
+      区间极差为 0（指标无波动）时返回 0，不构成背离。
+    """
+    ind1, ind2 = series[i], series[j]
+    if ind1 is None or ind2 is None:
+        return 0.0
+    if indicator in ("rsi", "macd"):
+        if ind1 == 0:
+            return 0.0
+        return abs(ind2 - ind1) / abs(ind1)
+    # OBV / CVD：区间极差归一化
+    window = [v for v in series[i:j + 1] if v is not None]
+    if len(window) < 2:
+        return 0.0
+    span = max(window) - min(window)
+    if span <= 0:
+        return 0.0
+    return abs(ind2 - ind1) / span
+
+
 def _confirm_status(
-    klines: list[Kline], p2_idx: int, div_type: str,
+    klines: list[Kline], p1_idx: int, p2_idx: int, div_type: str,
 ) -> tuple[str, int | None, float | None]:
-    """判断第二拐点之后价格是否按背离方向走出，返回 (status, confirmed_at, confirm_price)。"""
-    ref_price = klines[p2_idx].high if div_type == DIV_BEARISH else klines[p2_idx].low
+    """判断第二拐点之后价格是否按背离方向突破结构位，返回 (status, confirmed_at, confirm_price)。
+
+    确认条件使用结构性颈线，而非"略高于/略低于第二拐点"这种过松条件：
+    - 顶背离：跌破两拐点之间区间的最低点（颈线支撑），才算确认转弱；
+    - 底背离：突破两拐点之间区间的最高点（颈线压力），才算确认转强。
+    且突破必须发生在第二拐点之后，避免用区间内既有极值误判。
+    若区间内极值恰好就是第二拐点本身（顶背离最低点在 p2），则要求创新低。
+    """
+    window = klines[p1_idx:p2_idx + 1]
+    if not window:
+        return DIV_STATUS_PENDING, None, None
+    neckline = min(k.low for k in window) if div_type == DIV_BEARISH \
+        else max(k.high for k in window)
     end = min(len(klines), p2_idx + CONFIRM_LOOKAHEAD + 1)
     for j in range(p2_idx + 1, end):
         k = klines[j]
         if not k.is_closed:
             continue
-        if div_type == DIV_BEARISH and k.low < ref_price:
+        if div_type == DIV_BEARISH and k.low < neckline:
             return DIV_STATUS_CONFIRMED, k.open_time, k.close
-        if div_type == DIV_BULLISH and k.high > ref_price:
+        if div_type == DIV_BULLISH and k.high > neckline:
             return DIV_STATUS_CONFIRMED, k.open_time, k.close
     return DIV_STATUS_PENDING, None, None
 
@@ -155,14 +194,14 @@ def detect_divergences(
             if ind1 == 0 or ind2 >= ind1:
                 continue
             price_ratio = (price2 - price1) / abs(price1) if price1 else 0.0
-            ind_ratio = abs(ind2 - ind1) / abs(ind1) if ind1 else 0.0
+            ind_ratio = _indicator_delta_ratio(indicator, series, i, j)
             if ind_ratio < MIN_INDICATOR_DELTA_RATIO or price_ratio < MIN_PRICE_DELTA_RATIO:
                 continue
             key = (market, interval, indicator, i, j, DIV_BEARISH)
             if key in seen:
                 continue
             seen.add(key)
-            status, c_at, c_price = _confirm_status(klines, j, DIV_BEARISH)
+            status, c_at, c_price = _confirm_status(klines, i, j, DIV_BEARISH)
             lo = min(k.low for k in klines[i:j + 1])
             hi = max(k.high for k in klines[i:j + 1])
             signals.append(DivergenceSignal(
@@ -191,14 +230,14 @@ def detect_divergences(
             if ind1 == 0 or ind2 <= ind1:
                 continue
             price_ratio = (price1 - price2) / abs(price1) if price1 else 0.0
-            ind_ratio = abs(ind2 - ind1) / abs(ind1) if ind1 else 0.0
+            ind_ratio = _indicator_delta_ratio(indicator, series, i, j)
             if ind_ratio < MIN_INDICATOR_DELTA_RATIO or price_ratio < MIN_PRICE_DELTA_RATIO:
                 continue
             key = (market, interval, indicator, i, j, DIV_BULLISH)
             if key in seen:
                 continue
             seen.add(key)
-            status, c_at, c_price = _confirm_status(klines, j, DIV_BULLISH)
+            status, c_at, c_price = _confirm_status(klines, i, j, DIV_BULLISH)
             lo = min(k.low for k in klines[i:j + 1])
             hi = max(k.high for k in klines[i:j + 1])
             signals.append(DivergenceSignal(

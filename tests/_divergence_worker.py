@@ -242,6 +242,60 @@ def main() -> int:
             inds = {s.indicator for s in sig}
             assert "obv" in inds, f"应识别 OBV 背离, got {inds}"
             assert "cvd" in inds, f"应识别 CVD 背离, got {inds}"
+        # 9b. 确认条件收紧：顶背离后仅小幅回落（未跌破颈线）应为 pending
+        def case_confirm_needs_structure_break():
+            # 顶背离：两个高点抬高 + RSI 降低
+            closes = [100.0 + i * 1.2 for i in range(20)] + [122.8 - i * 0.8 for i in range(12)] + \
+                     [113.2 + i * 0.7 for i in range(18)]
+            # 第二高点后仅小幅回落，未跌破两拐点区间最低点（颈线）
+            closes += [125.1 - i * 0.15 for i in range(10)]
+            ks = build(closes)
+            sig, _ = detect(ks)
+            top = [s for s in sig if s.div_type == DIV_BEARISH]
+            assert top, "应识别出顶背离"
+            # 颈线 = 两拐点区间最低价；仅小幅回落不该确认
+            for s in top:
+                assert s.status == DIV_STATUS_PENDING, (
+                    f"未跌破颈线不应确认，got {s.status} (p1={s.p1_time}, p2={s.p2_time})")
+
+        # 9c. 确认条件：顶背离后跌破颈线应确认
+        def case_confirm_on_neckline_break():
+            closes = [100.0 + i * 1.2 for i in range(20)] + [122.8 - i * 0.8 for i in range(12)] + \
+                     [113.2 + i * 0.7 for i in range(18)] + [125.1 - i * 3.5 for i in range(12)]
+            ks = build(closes)
+            sig, _ = detect(ks)
+            top = [s for s in sig if s.div_type == DIV_BEARISH]
+            assert top, "应识别出顶背离"
+            confirmed = [s for s in top if s.status == DIV_STATUS_CONFIRMED]
+            assert confirmed, f"跌破颈线应确认，got {[(s.status) for s in top]}"
+
+        # 9d. 累计型指标对起点不敏感：平移 OBV/CVD 累计起点不改变背离判定
+        def case_cumulative_start_invariance():
+            # OBV/CVD 是累计量：在序列前面追加若干根 K 线会改变累计初值，
+            # 但不应改变后续形态的背离判定（区间极差归一化与起点无关）。
+            base_closes = [100.0 + i * 1.2 for i in range(20)] + [122.8 - i * 0.8 for i in range(12)] + \
+                          [113.2 + i * 0.7 for i in range(18)] + [125.1 - i * 0.9 for i in range(12)]
+            base_vols = ([40.0] * 20) + ([10.0] * 12) + ([2.0] * 18) + ([10.0] * 12)
+            base_takers = ([35.0] * 20) + ([2.0] * 12) + ([0.1] * 18) + ([1.0] * 12)
+            ks_a = build(base_closes, volumes=base_vols, takers=base_takers)
+            sig_a, _ = detect(ks_a)
+            a_keys = {(s.indicator, s.div_type) for s in sig_a if s.indicator in ("obv", "cvd")}
+
+            # 前面追加 10 根：价格平稳、净主动卖，使 OBV/CVD 累计初值大幅偏移
+            prefix_n = 10
+            pre_closes = [base_closes[0] - 5.0 + i * 0.1 for i in range(prefix_n)]
+            pre_vols = [500.0] * prefix_n
+            pre_takers = [100.0] * prefix_n
+            ks_b = build(pre_closes + base_closes, volumes=pre_vols + base_vols,
+                         takers=pre_takers + base_takers)
+            sig_b, _ = detect(ks_b)
+            b_keys = {(s.indicator, s.div_type) for s in sig_b if s.indicator in ("obv", "cvd")}
+
+            # 追加前缀改变了累计初值（时间戳整体平移），但背离形态判定不应改变
+            # 故按 (指标, 方向) 比较，不比较绝对时间戳
+            missing = a_keys - b_keys
+            assert not missing, f"累计起点变化导致背离消失: {missing}"
+            assert a_keys, "基准序列应至少检出一条 OBV/CVD 背离"
         # 10. API 契约与只读性
         def case_api_contract():
             from fastapi.testclient import TestClient
@@ -300,6 +354,9 @@ def main() -> int:
         _run_case("no_duplicate", case_no_duplicate, cases)
         _run_case("market_isolation", case_market_isolation, cases)
         _run_case("obv_cvd", case_obv_cvd, cases)
+        _run_case("confirm_needs_structure_break", case_confirm_needs_structure_break, cases)
+        _run_case("confirm_on_neckline_break", case_confirm_on_neckline_break, cases)
+        _run_case("cumulative_start_invariance", case_cumulative_start_invariance, cases)
         _run_case("api_contract", case_api_contract, cases)
         _run_case("api_with_data", case_api_with_data, cases)
 
