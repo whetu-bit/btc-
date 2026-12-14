@@ -315,6 +315,45 @@ def main() -> int:
                     assert pushed["kline"]["close"] == 123.5
                     assert pushed["kline"]["is_closed"] is False
 
+        # ---------- 7b. 后台增量同步不得因未预期异常静默退出（S2 回归） ----------
+        def case_periodic_sync_survives_unexpected_error():
+            import app.services.market_service as ms
+
+            async def exercise():
+                prov = FakeProvider(1_700_000_000_000)
+                ch = MarketChannel(provider=prov, kline_dao=kline_dao,
+                                   state_dao=state_dao, interval="15m")
+                calls = {"n": 0}
+
+                async def boom_gap_fill():
+                    calls["n"] += 1
+                    raise RuntimeError("boom-not-provider-error")
+
+                ch._gap_fill = boom_gap_fill  # 注入非 MarketProviderError
+
+                orig = ms.SYNC_INTERVAL_SEC.get("15m")
+                ms.SYNC_INTERVAL_SEC["15m"] = 0.01  # 快速多轮，避免 300s 等待
+                try:
+                    task = asyncio.create_task(ch._periodic_sync())
+                    for _ in range(300):
+                        if calls["n"] >= 2:
+                            break
+                        await asyncio.sleep(0.01)
+                    ch._stop.set()
+                    try:
+                        await asyncio.wait_for(task, timeout=5)
+                    except asyncio.TimeoutError:
+                        task.cancel()
+                        raise AssertionError("_periodic_sync 未能在 stop 后退出")
+                    assert not task.cancelled(), "后台同步任务被取消而非正常退出"
+                    assert calls["n"] >= 2, f"异常后未继续下一轮，calls={calls['n']}"
+                    state = state_dao.get("futures", "15m")
+                    assert state is not None and state["missing"] is True, "异常后应标记 missing"
+                    assert ch.last_error and "RuntimeError" in ch.last_error, ch.last_error
+                finally:
+                    ms.SYNC_INTERVAL_SEC["15m"] = orig
+
+            asyncio.run(exercise())
         # ---------- 8. MarketService 生命周期（不联网） ----------
         def case_service_lifecycle_offline():
             # 只验证 start/stop 对通道对象的创建与清理；不真正连 WS
@@ -335,6 +374,7 @@ def main() -> int:
         _run_case("open_kline_can_be_updated", case_open_kline_can_be_updated, cases)
         _run_case("channel_state_upsert", case_channel_state, cases)
         _run_case("gap_fill", case_gap_fill, cases)
+        _run_case("periodic_sync_survives_unexpected_error", case_periodic_sync_survives_unexpected_error, cases)
         _run_case("ws_fanout", case_ws_fanout, cases)
         _run_case("api_contract", case_api, cases)
         _run_case("service_lifecycle_offline", case_service_lifecycle_offline, cases)

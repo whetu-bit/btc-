@@ -232,7 +232,11 @@ function restartMarketSocket() {
 async function refreshStatusLight() {
   try {
     const status = await fetchStatus();
-    if (!status.ok) {
+    if (status.ok) {
+      // 状态恢复后及时恢复徽章，避免长期停留在"缺失"。
+      el.badge.textContent = '运行正常';
+      el.badge.className = 'status ok';
+    } else {
       el.badge.textContent = '部分数据缺失';
       el.badge.className = 'status bad';
     }

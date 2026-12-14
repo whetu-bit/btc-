@@ -213,8 +213,9 @@ class MarketChannel:
                 pass
             try:
                 await self._gap_fill()
-            except MarketProviderError as exc:
-                self.last_error = f"rest: {exc}"
+            except Exception as exc:  # noqa: BLE001
+                # 任何异常都不得让后台增量同步任务静默退出；如实标记缺失并继续下一轮。
+                self.last_error = f"rest: {type(exc).__name__}: {exc}"
                 logger.warning("[%s/%s] 增量同步失败: %s", self.market, self.interval, exc)
                 self._persist_state(connected=self.connected, missing=True)
 
