@@ -106,8 +106,11 @@ def _strength(price_delta_ratio: float, ind_delta_ratio: float, gap: int) -> str
 def _indicator_delta_ratio(indicator: str, series: list[float | None], i: int, j: int) -> float:
     """指标反向变化幅度（归一化），过滤极微弱背离。
 
-    - 有界/零点类指标（RSI、MACD）：用相对变化 abs(ind2-ind1)/abs(ind1)。
-      这类指标数值本身有界或围绕零点，起点不影响比例。
+    - RSI：有界指标（0–100），用相对变化 abs(ind2-ind1)/abs(ind1) 即可，
+      数值有界，不受零点位置影响。
+    - MACD 柱：围绕零轴波动，abs(ind2-ind1)/abs(ind1) 在第一个拐点接近零时
+      会异常放大，导致错误过滤或强度失真。改用与累计型指标相同的区间极差
+      归一化，局部且与零点位置无关。
     - 累计型指标（OBV、CVD）：数值依赖累计起点，绝对百分比会随起点漂移。
       改用两拐点区间内指标序列的极差做归一化：
           ratio = abs(ind2 - ind1) / (区间最大值 - 区间最小值)
@@ -117,7 +120,7 @@ def _indicator_delta_ratio(indicator: str, series: list[float | None], i: int, j
     ind1, ind2 = series[i], series[j]
     if ind1 is None or ind2 is None:
         return 0.0
-    if indicator in ("rsi", "macd"):
+    if indicator == "rsi":
         if ind1 == 0:
             return 0.0
         return abs(ind2 - ind1) / abs(ind1)

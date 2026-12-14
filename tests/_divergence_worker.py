@@ -296,6 +296,22 @@ def main() -> int:
             missing = a_keys - b_keys
             assert not missing, f"累计起点变化导致背离消失: {missing}"
             assert a_keys, "基准序列应至少检出一条 OBV/CVD 背离"
+        # 9e. MACD 柱接近零时不应因除以近零值而异常放大（专项）
+        def case_macd_near_zero_ratio():
+            from app.services.divergence_service import _indicator_delta_ratio
+            # 第一个拐点值接近零，第二个拐点明显变化；区间极差归一化应给出 0~1 的合理值
+            s = [0.0001, 0.4, 0.9, 1.5, 0.5]
+            r = _indicator_delta_ratio("macd", s, 0, 4)
+            assert 0.0 < r <= 1.0, f"MACD 近零归一化应落在 (0,1]，got {r}"
+            # 旧口径 abs(ind2-ind1)/abs(ind1) 在 ind1=0.0001 时会得到约 5000；
+            # 新口径必须显著小于该值，证明未再受近零影响
+            naive = abs(0.5 - 0.0001) / abs(0.0001)
+            assert r < naive / 100.0, f"仍受近零放大影响: r={r}, naive={naive}"
+            # 区间内 MACD 无波动时返回 0，不构成背离
+            assert _indicator_delta_ratio("macd", [1.0, 1.0, 1.0], 0, 2) == 0.0
+            # 对照：RSI 仍采用相对百分比口径（有界指标，不受影响）
+            rsi_r = _indicator_delta_ratio("rsi", [20.0, 30.0, 40.0, 35.0, 25.0], 0, 4)
+            assert abs(rsi_r - 0.25) < 1e-9, rsi_r
         # 10. API 契约与只读性
         def case_api_contract():
             from fastapi.testclient import TestClient
@@ -357,6 +373,7 @@ def main() -> int:
         _run_case("confirm_needs_structure_break", case_confirm_needs_structure_break, cases)
         _run_case("confirm_on_neckline_break", case_confirm_on_neckline_break, cases)
         _run_case("cumulative_start_invariance", case_cumulative_start_invariance, cases)
+        _run_case("macd_near_zero_ratio", case_macd_near_zero_ratio, cases)
         _run_case("api_contract", case_api_contract, cases)
         _run_case("api_with_data", case_api_with_data, cases)
 
