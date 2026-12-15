@@ -82,7 +82,7 @@ class AnalysisStageTest(unittest.TestCase):
 
     def test_all_cases_pass(self) -> None:
         cases = self._result.get("cases", [])
-        self.assertEqual(len(cases), 16, f"cases={cases}")
+        self.assertEqual(len(cases), 18, f"cases={cases}")
         failed = [c for c in cases if not c.get("ok")]
         self.assertEqual(failed, [], f"failed cases={failed}")
         self.assertTrue(self._result.get("ok"), f"result={self._result}")

@@ -212,14 +212,19 @@ def main() -> int:
 
         # 5. 缺失数据不当作中性：缺失项必须保留原因并降低置信度
         def case_missing_preserved():
+            # 现货：衍生品不适用 -> 不记为缺失、不因它降低置信度
             closes = [100.0 + i * 1.5 for i in range(120)]
             ks = build(closes)
-            r_full = run_analysis(ks, derivatives=None)
-            assert r_full["missing_count"] >= 1
-            assert any("衍生品" in m["item"] for m in r_full["missing"]), r_full["missing"]
-            # 现货分析不传衍生品 -> 衍生品维度不参与
-            dims = {d["dimension"] for d in r_full["score"]["dimensions"]}
+            r_spot = run_analysis(ks, derivatives=None)
+            assert not any("衍生品" in m["item"] for m in r_spot["missing"]), r_spot["missing"]
+            dims = {d["dimension"] for d in r_spot["score"]["dimensions"]}
             assert DIM_DERIVATIVE not in dims, dims
+            # 永续：真实缺失（derivatives=None）仍须保留缺失说明
+            r_fut = run_analysis(ks, market="futures", derivatives=None)
+            assert any("衍生品" in m["item"] for m in r_fut["missing"]), r_fut["missing"]
+            # 现货置信度应高于同数据下永续缺失时的置信度
+            assert r_spot["confidence"] >= r_fut["confidence"], (
+                r_spot["confidence"], r_fut["confidence"])
 
         # 6. 衍生品新鲜度：过期数据不参与，且记为缺失
         def case_deriv_stale():
@@ -372,7 +377,38 @@ def main() -> int:
                 assert isinstance(b["evidence"], list) and b["evidence"]
                 assert isinstance(b["missing"], list)
 
+        # 17. 趋势摘要综合：反映均线结构 + 价格斜率
+        def case_trend_summary_synthesized():
+            closes = [100.0 + i * 1.5 for i in range(120)]
+            ks = build(closes)
+            r = run_analysis(ks)
+            trend = r["elements"]["trend"]
+            assert "均线" in trend["text"] or "价格" in trend["text"], trend
+            comps = trend.get("components") or []
+            assert len(comps) >= 2, trend
+            # 强趋势下均线与斜率一致偏多，不应标分歧
+            assert trend.get("conflict") is False, trend
+            assert trend["direction"] == "bullish", trend
+
+        # 18. 趋势分歧：均线结构与价格斜率方向矛盾时标注「趋势分歧」并展示依据
+        def case_trend_divergence_conflict():
+            # 长期缓慢上行（EMA20 上穿 EMA50，均线结构偏多），
+            # 但最近 20 根明显下行（价格斜率偏空）-> 趋势分歧
+            closes = [300.0 - i * 1.5 for i in range(100)] + [151.0 + i * 0.2 for i in range(21)]
+            ks = build(closes)
+            r = run_analysis(ks)
+            trend = r["elements"]["trend"]
+            assert trend.get("conflict") is True, trend
+            assert trend["text"] == "趋势分歧", trend
+            comps = trend.get("components") or []
+            dirs = {c["direction"] for c in comps}
+            assert "bullish" in dirs and "bearish" in dirs, comps
+            basis = trend.get("basis") or {}
+            assert "ma" in basis and "slope" in basis, basis
+            assert trend["direction"] == "neutral", trend
         _run_case("empty", case_empty, cases)
+        _run_case("trend_summary_synthesized", case_trend_summary_synthesized, cases)
+        _run_case("trend_divergence_conflict", case_trend_divergence_conflict, cases)
         _run_case("bullish", case_bullish, cases)
         _run_case("bearish", case_bearish, cases)
         _run_case("range", case_range, cases)

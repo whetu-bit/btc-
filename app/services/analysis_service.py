@@ -110,6 +110,10 @@ SR_ZONE_TOLERANCE = 0.004          # 区域聚合容差（相对价格）
 SR_MAX_LEVELS = 4                  # 每侧最多输出区域数
 
 
+def _dir_label(direction: str) -> str:
+    return {DIR_BULLISH: "多", DIR_BEARISH: "空", DIR_NEUTRAL: "中性"}.get(direction, direction)
+
+
 def _fmt_price(v: float) -> float:
     return round(float(v), 2)
 
@@ -613,21 +617,27 @@ def _volume_evidence(klines: list[Kline], points: list[IndicatorPoint]
 # 维度四：衍生品（OI / Funding / 多空比）—— 强制新鲜度检查
 # ---------------------------------------------------------------------------
 
-def _derivative_evidence(derivatives: dict[str, Any] | None, now_ms: int
+def _derivative_evidence(derivatives: dict[str, Any] | None, now_ms: int,
+                         *, applicable: bool = True
                          ) -> tuple[list[Evidence], list[MissingItem], dict[str, Any]]:
     """衍生品数据来自 DerivativeService.snapshot()。
 
     严格约束：
-    - 现货分析不传 derivatives（None）=> 整个维度记为缺失，不参与评分。
-    - 任一 metric missing=True 或新鲜度不达标 => 记为缺失并写明原因，不当作中性。
+    - 现货分析不传 derivatives（None）且 applicable=False => 该维度对现货"不适用"，
+      不记为缺失、不影响置信度（现货本就没有衍生品数据，不是数据缺失）。
+    - 永续市场 applicable=True：derivatives 为 None 或任一 metric missing=True /
+      新鲜度不达标 => 记为缺失并写明原因，不当作中性。
     """
     ev: list[Evidence] = []
     miss: list[MissingItem] = []
     meta: dict[str, Any] = {}
     if not derivatives:
+        if not applicable:
+            # 现货：衍生品维度不适用，不是缺失，不降置信度
+            return ev, miss, meta
         miss.append(MissingItem(
             item="衍生品数据",
-            reason="当前分析未提供永续衍生品快照（现货分析与永续数据严格隔离）",
+            reason="当前分析未提供永续衍生品快照",
             impact="衍生品维度不参与评分，置信度下调",
         ))
         return ev, miss, meta
@@ -1243,7 +1253,7 @@ def analyze(
     t_ev, t_miss, t_meta = _trend_evidence(klines)
     m_ev, m_miss, m_meta = _momentum_evidence(klines, points)
     v_ev, v_miss, v_meta = _volume_evidence(klines, points)
-    d_ev, d_miss, d_meta = _derivative_evidence(derivatives, now)
+    d_ev, d_miss, d_meta = _derivative_evidence(derivatives, now, applicable=(market == "futures"))
     g_ev, g_miss, g_meta = _divergence_evidence(divergences)
 
     evidences.extend(t_ev + m_ev + v_ev + d_ev + g_ev)
@@ -1273,24 +1283,61 @@ def analyze(
     observations = _observations(klines, supports, resistances, conclusion, agg["net_score"])
     invalidation = _invalidation(klines, supports, resistances, conclusion, agg["net_score"])
 
-    # 当前趋势一句话（客观依据 + 推断标注）
+    # 当前趋势摘要：综合均线结构与价格斜率，而非只取第一条证据。
+    # 两者方向矛盾时明确标注「趋势分歧」并展示各自依据。
     trend_ev = [e for e in evidences if e.dimension == DIM_TREND]
-    if trend_ev:
-        t0 = trend_ev[0]
-        trend_summary = {
-            "text": t0.title,
-            "detail": t0.detail,
-            "direction": t0.direction,
-            "basis": t0.basis,
-            "kind": KIND_INFERENCE,
-        }
-    else:
+    ma_ev = next((e for e in trend_ev if "均线" in e.title), None)
+    slope_ev = next((e for e in trend_ev if "价格" in e.title and ("上行" in e.title or "下行" in e.title)), None)
+    if not trend_ev:
         trend_summary = {
             "text": "趋势未知",
             "detail": "缺少足够的已收盘 K 线判定趋势结构",
             "direction": DIR_NEUTRAL,
             "basis": {},
             "kind": KIND_INFERENCE,
+            "components": [],
+        }
+    else:
+        parts = []
+        components = []
+        for e in (ma_ev, slope_ev):
+            if e is None:
+                continue
+            components.append({
+                "title": e.title,
+                "direction": e.direction,
+                "detail": e.detail,
+                "basis": e.basis,
+            })
+        ma_dir = ma_ev.direction if ma_ev is not None else DIR_NEUTRAL
+        slope_dir = slope_ev.direction if slope_ev is not None else DIR_NEUTRAL
+        directional = {ma_dir, slope_dir} - {DIR_NEUTRAL}
+        conflict = len(directional) > 1
+        if conflict:
+            text = "趋势分歧"
+            detail = (f"均线结构（{ma_ev.title}）偏{_dir_label(ma_dir)}，"
+                      f"价格斜率（{slope_ev.title}）偏{_dir_label(slope_dir)}，方向不一致")
+            direction = DIR_NEUTRAL
+            basis = {"ma": ma_ev.basis, "slope": slope_ev.basis}
+        elif ma_ev is not None and slope_ev is not None:
+            text = f"{ma_ev.title}，{slope_ev.title}"
+            detail = f"{ma_ev.detail}；{slope_ev.detail}"
+            direction = ma_dir if ma_dir != DIR_NEUTRAL else slope_dir
+            basis = {"ma": ma_ev.basis, "slope": slope_ev.basis}
+        else:
+            t0 = ma_ev or slope_ev or trend_ev[0]
+            text = t0.title
+            detail = t0.detail
+            direction = t0.direction
+            basis = t0.basis
+        trend_summary = {
+            "text": text,
+            "detail": detail,
+            "direction": direction,
+            "basis": basis,
+            "kind": KIND_INFERENCE,
+            "conflict": conflict,
+            "components": components,
         }
 
     # 多空证据分列
