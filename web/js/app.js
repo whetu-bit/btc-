@@ -1,4 +1,4 @@
-import { fetchKlines, fetchIndicators, fetchDivergences, fetchStatus } from './api.js';
+import { fetchKlines, fetchIndicators, fetchDivergences, fetchStatus, fetchAnalysis } from './api.js';
 import { INDICATOR_HELP } from './indicator-help.js';
 import { CandlestickChart } from './chart.js';
 
@@ -46,6 +46,30 @@ const el = {
   divConfirmed: document.getElementById('div-confirmed'),
   divTotal: document.getElementById('div-total'),
   divTbody: document.getElementById('div-tbody'),
+  anState: document.getElementById('analysis-state'),
+  anMeta: document.getElementById('analysis-meta'),
+  anBadge: document.getElementById('analysis-badge'),
+  anReason: document.getElementById('analysis-reason'),
+  anSub: document.getElementById('analysis-sub'),
+  anTrend: document.getElementById('analysis-trend'),
+  anTrendDetail: document.getElementById('analysis-trend-detail'),
+  anScoreDims: document.getElementById('analysis-score-dims'),
+  anBullCount: document.getElementById('analysis-bull-count'),
+  anBullList: document.getElementById('analysis-bull-list'),
+  anBearCount: document.getElementById('analysis-bear-count'),
+  anBearList: document.getElementById('analysis-bear-list'),
+  anDivCount: document.getElementById('analysis-div-count'),
+  anDivNote: document.getElementById('analysis-div-note'),
+  anDivList: document.getElementById('analysis-div-list'),
+  anSrRef: document.getElementById('analysis-sr-ref'),
+  anResList: document.getElementById('analysis-resistance-list'),
+  anSupList: document.getElementById('analysis-support-list'),
+  anRiskList: document.getElementById('analysis-risk-list'),
+  anObsList: document.getElementById('analysis-observation-list'),
+  anInvList: document.getElementById('analysis-invalidation-list'),
+  anMissingCard: document.getElementById('analysis-missing-card'),
+  anMissingCount: document.getElementById('analysis-missing-count'),
+  anMissingList: document.getElementById('analysis-missing-list'),
 };
 
 function fmtTime(ms) {
@@ -94,6 +118,7 @@ function bindSeg(container, dataKey, attr) {
     loadKlines().finally(restartMarketSocket);
     loadIndicators();
     loadDivergences();
+    loadAnalysis();
   });
 }
 
@@ -431,6 +456,180 @@ async function refreshStatusLight() {
   }
 }
 
+const AN_CONCLUSION_LABEL = {
+  bullish: '偏多', bearish: '偏空', range: '震荡', insufficient: '信号不足',
+};
+const AN_DIM_LABEL = {
+  trend: '趋势', momentum: '动量', volume: '量能', derivative: '衍生品', divergence: '背离',
+};
+const AN_KIND_LABEL = { objective: '客观', inference: '推断' };
+const AN_DIR_LABEL = { bullish: '多', bearish: '空', neutral: '中' };
+
+function anKindTag(kind) {
+  if (!kind) return '';
+  return '<span class="kind-tag ' + escHtml(kind) + '">' +
+    escHtml(AN_KIND_LABEL[kind] || kind) + '</span>';
+}
+
+function anBasisText(basis) {
+  if (!basis || typeof basis !== 'object') return '';
+  const parts = [];
+  for (const [k, v] of Object.entries(basis)) {
+    if (v === null || v === undefined) continue;
+    if (Array.isArray(v)) parts.push(k + '=' + v.join('/'));
+    else if (typeof v === 'object') parts.push(k + '=' + JSON.stringify(v));
+    else parts.push(k + '=' + v);
+  }
+  return parts.join(' · ');
+}
+
+function anEvidenceItem(e) {
+  const basis = anBasisText(e.basis);
+  return '<li>' +
+    '<div class="ev-title">' + escHtml(e.title || '') + anKindTag(e.kind) +
+    ' <span class="muted">[' + escHtml(AN_DIM_LABEL[e.dimension] || e.dimension || '') + ']</span></div>' +
+    '<div class="ev-detail">' + escHtml(e.detail || '') + '</div>' +
+    (basis ? '<div class="ev-basis">依据：' + escHtml(basis) + '</div>' : '') +
+    '</li>';
+}
+
+function anSimpleItem(item) {
+  const basis = anBasisText(item.basis);
+  return '<li>' +
+    '<div class="ev-title">' + escHtml(item.title || '') + anKindTag(item.kind) + '</div>' +
+    '<div class="ev-detail">' + escHtml(item.detail || '') + '</div>' +
+    (basis ? '<div class="ev-basis">依据：' + escHtml(basis) + '</div>' : '') +
+    '</li>';
+}
+
+function anZoneItem(z, cls) {
+  const ev = Array.isArray(z.evidence) ? z.evidence : [];
+  const evText = ev.map((x) => x.note + '@' + fmtTime(x.open_time)).join(', ');
+  return '<li><span class="sr-zone ' + cls + '">' + fmtPrice(z.low) + ' ~ ' + fmtPrice(z.high) + '</span>' +
+    '<span class="muted">中心 ' + fmtPrice(z.center) + ' · 触及 ' + (z.touch_count || 0) + ' 次' +
+    (evText ? ' · ' + escHtml(evText) : '') + '</span></li>';
+}
+
+function renderAnalysis(data) {
+  const conclusion = data.conclusion || 'insufficient';
+  const label = AN_CONCLUSION_LABEL[conclusion] || conclusion;
+
+  el.anBadge.textContent = label;
+  el.anBadge.className = 'conclusion-badge ' + conclusion;
+  el.anReason.textContent = data.conclusion_reason || '—';
+  const score = data.score || {};
+  const conf = (typeof data.confidence === 'number') ? data.confidence.toFixed(2) : '—';
+  el.anSub.textContent = '综合净分 ' + (score.net_score ?? '—') +
+    ' · 置信度 ' + conf + ' · 有效维度 ' + (score.effective_dimensions ?? '—') +
+    ' · 缺失 ' + (data.missing_count ?? 0) + ' 项';
+
+  el.anMeta.textContent = (data.market === 'spot' ? '现货' : '永续') + ' · ' +
+    data.interval + ' · 已收盘 ' + ((data.objective || {}).closed_kline_count ?? 0) + ' 根';
+
+  const el8 = data.elements || {};
+
+  // 趋势
+  const trend = el8.trend || {};
+  el.anTrend.textContent = trend.text || '—';
+  el.anTrendDetail.textContent = (trend.detail || '') +
+    (trend.kind ? '（规则推断）' : '');
+
+  // 评分维度
+  const dims = Array.isArray(score.dimensions) ? score.dimensions : [];
+  if (!dims.length) {
+    el.anScoreDims.innerHTML = '<div class="muted">无有效评分维度</div>';
+  } else {
+    el.anScoreDims.innerHTML = dims.map((d) => {
+      const scoreVal = Number(d.score) || 0;
+      const pct = Math.min(50, Math.abs(scoreVal) * 50);
+      const pos = scoreVal >= 0;
+      return '<div class="score-dim">' +
+        '<span class="dim-label">' + escHtml(d.label || AN_DIM_LABEL[d.dimension] || d.dimension) + '</span>' +
+        '<span class="dim-bar">' +
+          '<span class="dim-fill ' + (pos ? 'pos' : 'neg') + '" style="width:' + pct.toFixed(1) + '%"></span>' +
+        '</span>' +
+        '<span class="dim-val">' + (scoreVal >= 0 ? '+' : '') + scoreVal.toFixed(2) +
+          (d.conflict ? ' ?' : '') + '</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  // 多头/空头证据
+  const bulls = Array.isArray(el8.bullish_evidence) ? el8.bullish_evidence : [];
+  const bears = Array.isArray(el8.bearish_evidence) ? el8.bearish_evidence : [];
+  el.anBullCount.textContent = bulls.length;
+  el.anBearCount.textContent = bears.length;
+  el.anBullList.innerHTML = bulls.length ? bulls.map(anEvidenceItem).join('')
+    : '<li class="muted">当前无多头证据</li>';
+  el.anBearList.innerHTML = bears.length ? bears.map(anEvidenceItem).join('')
+    : '<li class="muted">当前无空头证据</li>';
+
+  // 潜在背离
+  const pd = el8.potential_divergence || {};
+  const divItems = Array.isArray(pd.items) ? pd.items : [];
+  el.anDivCount.textContent = pd.count ?? divItems.length;
+  el.anDivNote.textContent = pd.note || '—';
+  el.anDivList.innerHTML = divItems.length ? divItems.map(anEvidenceItem).join('')
+    : '<li class="muted">当前窗口内无背离信号</li>';
+
+  // 支撑阻力
+  const sr = el8.support_resistance || {};
+  el.anSrRef.textContent = '参考现价 ' + (sr.ref_price ?? '—') +
+    ' · 窗口 ' + (sr.window_bars ?? '—') + ' 根已收盘 K 线' +
+    (sr.note ? ' · ' + sr.note : '');
+  const sup = Array.isArray(sr.supports) ? sr.supports : [];
+  const res = Array.isArray(sr.resistances) ? sr.resistances : [];
+  el.anResList.innerHTML = res.length ? res.map((z) => anZoneItem(z, 'resistance')).join('')
+    : '<li class="muted">当前无可聚合的压力区</li>';
+  el.anSupList.innerHTML = sup.length ? sup.map((z) => anZoneItem(z, 'support')).join('')
+    : '<li class="muted">当前无可聚合的支撑区</li>';
+
+  // 风险 / 观察 / 失效
+  const risks = Array.isArray(el8.risks) ? el8.risks : [];
+  const obs = Array.isArray(el8.observations) ? el8.observations : [];
+  const inv = Array.isArray(el8.invalidation) ? el8.invalidation : [];
+  el.anRiskList.innerHTML = risks.length ? risks.map(anSimpleItem).join('')
+    : '<li class="muted">当前无识别到的风险项</li>';
+  el.anObsList.innerHTML = obs.length ? obs.map(anSimpleItem).join('')
+    : '<li class="muted">当前无观察条件</li>';
+  el.anInvList.innerHTML = inv.length ? inv.map(anSimpleItem).join('')
+    : '<li class="muted">当前无失效条件</li>';
+
+  // 缺失说明
+  const missing = Array.isArray(data.missing) ? data.missing : [];
+  if (missing.length) {
+    el.anMissingCard.hidden = false;
+    el.anMissingCount.textContent = missing.length;
+    el.anMissingList.innerHTML = missing.map((m) =>
+      '<li><div class="ev-title">' + escHtml(m.item || '') + '</div>' +
+      '<div class="ev-detail">' + escHtml(m.reason || '') + '</div>' +
+      (m.impact ? '<div class="ev-basis">影响：' + escHtml(m.impact) + '</div>' : '') +
+      '</li>'
+    ).join('');
+  } else {
+    el.anMissingCard.hidden = true;
+    el.anMissingList.innerHTML = '';
+  }
+}
+
+async function loadAnalysis() {
+  el.anState.textContent = '加载中…';
+  el.anState.className = 'indicator-state';
+  try {
+    const data = await fetchAnalysis(state.market, state.interval, 300);
+    renderAnalysis(data);
+    const ok = data.conclusion !== 'insufficient';
+    el.anState.textContent = ok ? ('结论：' + (AN_CONCLUSION_LABEL[data.conclusion] || data.conclusion))
+      : '信号不足';
+    el.anState.className = 'indicator-state' + (ok ? ' ok' : ' warn');
+  } catch (err) {
+    el.anState.textContent = '分析不可用：' + err.message;
+    el.anState.className = 'indicator-state warn';
+    el.anBadge.textContent = '—';
+    el.anBadge.className = 'conclusion-badge';
+    el.anReason.textContent = '加载失败';
+  }
+}
 function init() {
   state.chart = new CandlestickChart(document.getElementById('kline-chart'));
   bindSeg(el.marketSeg, 'market', 'market');
@@ -440,6 +639,7 @@ function init() {
   loadKlines().finally(restartMarketSocket);
   loadIndicators();
   loadDivergences();
+  loadAnalysis();
   // 状态信息低频轮询；K 线实时更新完全由 WebSocket 推送。
   window.setInterval(refreshStatusLight, 30000);
 

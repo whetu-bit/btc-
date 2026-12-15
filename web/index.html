@@ -135,6 +135,89 @@
       </div>
     </section>
 
+    <section class="panel analysis-panel">
+      <div class="indicator-head">
+        <h2>市场综合分析</h2>
+        <span class="indicator-state" id="analysis-state">加载中…</span>
+      </div>
+      <p class="muted analysis-note">
+        纯规则分析，不依赖 AI。输出八要素与四类结论，区分客观数据与规则推断；缺失数据保留原因，不当作中性。
+        <span class="hint" id="analysis-meta">—</span>
+      </p>
+
+      <div class="analysis-conclusion" id="analysis-conclusion">
+        <div class="conclusion-badge" id="analysis-badge">—</div>
+        <div class="conclusion-body">
+          <div class="conclusion-reason" id="analysis-reason">—</div>
+          <div class="conclusion-sub" id="analysis-sub">—</div>
+        </div>
+      </div>
+
+      <div class="analysis-grid">
+        <div class="analysis-card">
+          <h3>当前趋势</h3>
+          <div class="analysis-trend" id="analysis-trend">—</div>
+          <div class="analysis-trend-detail muted" id="analysis-trend-detail">—</div>
+        </div>
+        <div class="analysis-card">
+          <h3>评分分解</h3>
+          <div id="analysis-score-dims" class="score-dims">—</div>
+        </div>
+      </div>
+
+      <div class="analysis-two-col">
+        <div class="analysis-card">
+          <h3>多头证据 <span class="count-tag" id="analysis-bull-count">0</span></h3>
+          <ul class="evidence-list" id="analysis-bull-list"><li class="muted">—</li></ul>
+        </div>
+        <div class="analysis-card">
+          <h3>空头证据 <span class="count-tag" id="analysis-bear-count">0</span></h3>
+          <ul class="evidence-list" id="analysis-bear-list"><li class="muted">—</li></ul>
+        </div>
+      </div>
+
+      <div class="analysis-card">
+        <h3>潜在背离 <span class="count-tag" id="analysis-div-count">0</span></h3>
+        <div class="muted" id="analysis-div-note">—</div>
+        <ul class="evidence-list" id="analysis-div-list"></ul>
+      </div>
+
+      <div class="analysis-two-col">
+        <div class="analysis-card">
+          <h3>关键支撑阻力</h3>
+          <div class="sr-ref muted" id="analysis-sr-ref">—</div>
+          <div class="sr-block">
+            <div class="sr-label">压力区</div>
+            <ul class="sr-list" id="analysis-resistance-list"><li class="muted">—</li></ul>
+          </div>
+          <div class="sr-block">
+            <div class="sr-label">支撑区</div>
+            <ul class="sr-list" id="analysis-support-list"><li class="muted">—</li></ul>
+          </div>
+        </div>
+        <div class="analysis-card">
+          <h3>市场风险</h3>
+          <ul class="evidence-list" id="analysis-risk-list"><li class="muted">—</li></ul>
+        </div>
+      </div>
+
+      <div class="analysis-two-col">
+        <div class="analysis-card">
+          <h3>后续观察条件</h3>
+          <ul class="evidence-list" id="analysis-observation-list"><li class="muted">—</li></ul>
+        </div>
+        <div class="analysis-card">
+          <h3>观点失效条件</h3>
+          <ul class="evidence-list" id="analysis-invalidation-list"><li class="muted">—</li></ul>
+        </div>
+      </div>
+
+      <div class="analysis-card" id="analysis-missing-card" hidden>
+        <h3>数据缺失说明 <span class="count-tag" id="analysis-missing-count">0</span></h3>
+        <ul class="evidence-list" id="analysis-missing-list"></ul>
+      </div>
+    </section>
+
     <section class="panel">
       <h2>阶段 1：行情采集与 K 线展示</h2>
       <p class="muted">数据来自 Binance 公开接口，本地 SQLite 去重存储，WebSocket 实时更新。</p>
