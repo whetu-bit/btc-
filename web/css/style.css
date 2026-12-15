@@ -225,3 +225,96 @@ button.help:hover { color: var(--accent); border-color: var(--accent); filter: n
   .div-table { font-size: 12px; }
   .div-table th, .div-table td { padding: 5px 6px; }
 }
+/* ===== 阶段 2D：市场综合分析 ===== */
+.analysis-panel { max-width: none; }
+.analysis-note { margin: 6px 0 12px; font-size: 12px; }
+.analysis-note .hint { margin-left: 8px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; }
+
+.analysis-conclusion {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255,255,255,.02);
+  margin-bottom: 14px;
+}
+.conclusion-badge {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.conclusion-badge.bullish { color: var(--ok); border-color: var(--ok); }
+.conclusion-badge.bearish { color: var(--bad); border-color: var(--bad); }
+.conclusion-badge.range { color: var(--accent); border-color: var(--accent); }
+.conclusion-badge.insufficient { color: var(--muted); }
+.conclusion-body { flex: 1; }
+.conclusion-reason { font-size: 13px; }
+.conclusion-sub { color: var(--muted); font-size: 12px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+.analysis-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.analysis-two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.analysis-card {
+  background: rgba(255,255,255,.02);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.analysis-card h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.count-tag {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text);
+  margin-left: 4px;
+}
+.analysis-trend { font-size: 15px; font-weight: 600; }
+.analysis-trend-detail { font-size: 12px; margin-top: 4px; line-height: 1.5; }
+
+.score-dims { display: flex; flex-direction: column; gap: 6px; }
+.score-dim { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.score-dim .dim-label { width: 60px; color: var(--muted); }
+.score-dim .dim-bar { flex: 1; height: 6px; background: rgba(255,255,255,.06); border-radius: 3px; position: relative; overflow: hidden; }
+.score-dim .dim-fill { position: absolute; top: 0; bottom: 0; }
+.score-dim .dim-fill.pos { background: var(--ok); left: 50%; }
+.score-dim .dim-fill.neg { background: var(--bad); right: 50%; }
+.score-dim .dim-val { width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.evidence-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.evidence-list li { font-size: 12px; line-height: 1.55; }
+.evidence-list .ev-title { font-weight: 600; }
+.evidence-list .ev-detail { color: var(--muted); }
+.evidence-list .ev-basis { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.kind-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  margin-left: 4px;
+}
+.kind-tag.objective { color: #7fb7ff; border-color: #7fb7ff; }
+.kind-tag.inference { color: var(--accent); border-color: var(--accent); }
+
+.sr-ref { font-size: 12px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.sr-block { margin-top: 6px; }
+.sr-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.sr-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.sr-list li { font-size: 12px; font-variant-numeric: tabular-nums; }
+.sr-zone { display: inline-block; padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; margin-right: 6px; }
+.sr-zone.resistance { border-color: var(--bad); color: var(--bad); }
+.sr-zone.support { border-color: var(--ok); color: var(--ok); }
+
+@media (max-width: 720px) {
+  .analysis-conclusion { flex-direction: column; align-items: flex-start; }
+  .analysis-grid, .analysis-two-col { grid-template-columns: 1fr; }
+}

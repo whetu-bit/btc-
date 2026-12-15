@@ -176,3 +176,50 @@ def get_derivatives() -> dict:
     """
     svc = get_derivative_service()
     return svc.snapshot()
+
+
+@router.get("/analysis")
+def get_analysis(
+    market: str = Query(..., description="spot 或 futures"),
+    interval: str = Query(..., description="15m / 1h / 4h / 1d"),
+    limit: int = Query(300, ge=1, le=1000),
+) -> dict:
+    """市场综合分析（M4，纯规则，不依赖 AI）。
+
+    只读取已存储的行情/指标/背离/衍生品数据，不写库、不联网、不调用 AI。
+    输出 8 要素 + 四类结论，区分客观数据与推断，保留缺失原因，支撑阻力与失效条件均有数值依据。
+    现货分析不传衍生品快照（现货与永续数据严格隔离）。
+    """
+    if market not in MARKETS:
+        raise HTTPException(status_code=400, detail=f"market 必须是 {list(MARKETS)}")
+    if interval not in INTERVALS:
+        raise HTTPException(status_code=400, detail=f"interval 必须是 {list(INTERVALS)}")
+
+    from app.services.analysis_service import analyze
+    from app.services.divergence_service import detect_divergences
+    from app.services.indicator_service import compute_indicators
+
+    svc = get_service()
+    # 多取预热根数，保证指标与背离窗口完整
+    klines = svc.query_klines(market, interval, limit=min(1000, limit + 64))
+    points = compute_indicators(klines)
+    divergences = detect_divergences(
+        klines, points, market=market, symbol=SYMBOL, interval=interval,
+    )
+    if klines:
+        earliest = klines[0].open_time
+        divergences = [s for s in divergences if s.p2_time >= earliest]
+
+    # 现货与永续严格隔离：仅永续市场读取衍生品快照
+    derivatives = None
+    if market == "futures":
+        try:
+            derivatives = get_derivative_service().snapshot()
+        except Exception:  # noqa: BLE001
+            derivatives = None
+
+    return analyze(
+        market=market, symbol=SYMBOL, interval=interval,
+        klines=klines, points=points, divergences=divergences,
+        derivatives=derivatives,
+    )
